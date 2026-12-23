@@ -3,7 +3,7 @@
 // HTTP API the person describes (companion_voice_source.dart). Fields save as
 // they are edited; 试听 says a line with what is filled in now.
 //
-// With [CompanionVoicePage.shared] it is 设置 › 语音 › 朗读的声音 instead: the
+// With [VoiceSettingsDetailPage.shared] it is 设置 › 语音 › 朗读的声音 instead: the
 // voice replies are read aloud in and 语音通话 speaks with — no switch, no
 // following, no cloned voice.
 
@@ -27,8 +27,8 @@ import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/semantic_colors.dart';
 
-class CompanionVoicePage extends ConsumerStatefulWidget {
-  const CompanionVoicePage({super.key, this.shared = false, this.beforePreview});
+class VoiceSettingsDetailPage extends ConsumerStatefulWidget {
+  const VoiceSettingsDetailPage({super.key, this.shared = false, this.beforePreview});
 
   /// 朗读的声音 (the app's), not hers.
   final bool shared;
@@ -37,10 +37,10 @@ class CompanionVoicePage extends ConsumerStatefulWidget {
   final VoidCallback? beforePreview;
 
   @override
-  ConsumerState<CompanionVoicePage> createState() => _CompanionVoicePageState();
+  ConsumerState<VoiceSettingsDetailPage> createState() => _VoiceSettingsDetailPageState();
 }
 
-class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
+class _VoiceSettingsDetailPageState extends ConsumerState<VoiceSettingsDetailPage> {
   final _base = TextEditingController();
   final _key = TextEditingController();
   final _model = TextEditingController();

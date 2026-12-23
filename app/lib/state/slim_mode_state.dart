@@ -16,18 +16,9 @@ import 'app_mode_state.dart';
 
 /// What 精简模式 can put away, in the order it lists them.
 enum SlimFeature {
-  /// 伙伴小屋: her room, 她一直在, the porch and its neighbours.
-  companion,
-
-  /// 酒馆: character cards and stories.
-  tavern,
-
-  /// The pet in the chat (not the window over other apps, which 手机操控 and
-  /// she share: it has its own switch).
+  /// The pet in the chat (not the window over other apps, which 手机操控
+  /// has its own switch for).
   pets,
-
-  /// 鲸屿's card at the top of 设置 (关于 keeps its own).
-  whaleIsland,
 
   /// 社区: the forum and the groups.
   community,
