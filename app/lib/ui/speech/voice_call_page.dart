@@ -29,6 +29,7 @@ import '../../speech/speech_audio.dart';
 import '../../speech/speech_out.dart';
 import '../../speech/speech_settings.dart';
 import '../../speech/voice_settings_model.dart' show CompanionVoiceSettings, CompanionVoiceSource;
+import '../../speech/voice_speaker.dart' show speechSpeakerProvider;
 import '../../speech/voice_cloud.dart';
 import '../../state/account_state.dart';
 import '../../state/app_notes.dart';
