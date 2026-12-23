@@ -11,7 +11,7 @@ import '../notify/answer_native_request.dart';
 import '../notify/notify_channel.dart';
 import '../phone/phone_channel.dart';
 import '../phone/phone_approval.dart';
-import '../pets/pet_signals.dart' show petHearAlert, petOnScreenProvider, petEventBusProvider;
+import '../pets/pet_signals.dart' show petHearAlert, petOnScreenProvider;
 import 'app_info.dart';
 import 'android_features.dart';
 import 'bots_state.dart';

@@ -10,11 +10,6 @@ class PendingSocialInvite extends Notifier<Uri?> {
   @override
   Uri? build() => null;
 
-  Future<bool> _offer(Uri uri) async {
-    state = uri;
-    return true;
-  }
-
   /// Closing a confirmation for A must preserve B if B arrived in the meantime.
   void clear(Uri shown) {
     if (state == shown) state = null;

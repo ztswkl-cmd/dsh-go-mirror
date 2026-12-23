@@ -625,7 +625,6 @@ class _BadgeSpec {
     required this.desc,
     required this.hint,
     this.gilded = false,
-    this.onTapUnlit,
   });
 
   final EasterEggBadgeId id;
@@ -635,7 +634,6 @@ class _BadgeSpec {
   final String desc;
   final String hint;
   final bool gilded;
-  final VoidCallback? onTapUnlit;
 }
 
 class _BadgeCard extends StatelessWidget {
@@ -731,7 +729,7 @@ class _BadgeCard extends StatelessWidget {
       color: cardFill,
       shape: shape,
       clipBehavior: Clip.antiAlias,
-      child: !lit && spec.onTapUnlit != null ? InkWell(onTap: spec.onTapUnlit, customBorder: shape, child: row) : row,
+      child: row,
     );
   }
 }

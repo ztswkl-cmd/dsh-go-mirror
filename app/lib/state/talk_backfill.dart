@@ -6,12 +6,10 @@
 // host that can't be read is tried again the next time.
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 
 import 'connection_state.dart';
 import 'fork_prompt_receipt.dart';
@@ -47,12 +45,6 @@ class TalkBackfill {
     if (!to.isAfter(from) || talk.filled(hostSource)) return;
     talk.filling = true;
     try {
-      String? support;
-      try {
-        support = (await getApplicationSupportDirectory()).path;
-      } on Object {
-        // No app folder here (tests): only the host's chats.
-      }
       if (!talk.filled(hostSource)) await _guard(() => _fillHost(talk, hostSource, host, const {}, from, to));
     } finally {
       if (_ref.mounted) talk.filling = false;
@@ -66,15 +58,6 @@ class TalkBackfill {
     } on Object {
       // Not marked as read back: tried again the next time.
     }
-  }
-
-  static Map<int, int> _byDay(Iterable<DateTime> times) {
-    final days = <int, int>{};
-    for (final time in times) {
-      final day = dayKey(time);
-      days[day] = (days[day] ?? 0) + 1;
-    }
-    return days;
   }
 
   Future<void> _fillHost(

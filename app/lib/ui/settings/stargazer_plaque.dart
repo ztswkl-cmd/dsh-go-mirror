@@ -3,7 +3,6 @@
 
 import 'package:flutter/material.dart';
 
-import '../../l10n/l10n.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'voxel_badge.dart';

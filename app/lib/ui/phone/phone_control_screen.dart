@@ -27,7 +27,6 @@ import '../settings/background_guide_page.dart';
 import '../settings/index/spots.dart';
 import '../settings/index/spot_anchor.dart';
 import '../common/list_page_row.dart';
-import '../common/status_chip.dart';
 import '../common/overview_card.dart';
 import '../features/feature_kit.dart';
 import '../shell/page_frame.dart';
