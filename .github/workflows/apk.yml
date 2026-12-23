@@ -109,7 +109,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           VER=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' app/pubspec.yaml)
-          APK_NAME="dsh-go-clean-${VER}-arm64.apk"
+          APK_NAME="dsh-go-clean-nofeat-${VER}-arm64.apk"
           cp app/build/app/outputs/flutter-apk/app-arm64-release.apk "dist/$APK_NAME"
           (cd dist && sha256sum "$APK_NAME" > SHA256SUMS)
           ls -lh dist
@@ -128,9 +128,9 @@ jobs:
         run: |
           set -euo pipefail
           VER=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' app/pubspec.yaml)
-          TAG="clean-v${VER}"
+          TAG="clean-v${VER}-nofeat"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.apk dist/SHA256SUMS --clobber
           else
-            gh release create "$TAG" dist/*.apk dist/SHA256SUMS --title "DSH Go clean ${VER}" --notes "Fork of DSH Go ${VER} with Tavern, Hive, Companion, Whale Island and Skydive removed."
+            gh release create "$TAG" dist/*.apk dist/SHA256SUMS --title "DSH Go clean nofeat ${VER}" --notes "Fork of DSH Go ${VER} with Tavern, Hive, Companion, Whale Island and Skydive removed."
           fi
