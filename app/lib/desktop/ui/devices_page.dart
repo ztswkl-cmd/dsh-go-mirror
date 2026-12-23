@@ -26,7 +26,6 @@ import '../../ui/common/app_dialog.dart';
 import '../../ui/common/empty_view.dart';
 import '../../ui/common/expand_reveal.dart';
 import '../../ui/common/status_dot.dart';
-import '../../ui/hive/hive_bits.dart' show hiveAgo;
 import '../../ui/remote/host_status.dart' show hostKindIcon;
 import '../../ui/remote/ssh_host_form.dart';
 import '../../ui/shell/page_frame.dart';
@@ -861,7 +860,7 @@ class _DeviceRowState extends ConsumerState<_DeviceRow> {
         : device.lastSeen == null
         ? l10n.desktopAway
         : l10n.desktopAwaySince(
-            hiveAgo(l10n, device.lastSeen!.millisecondsSinceEpoch, pairClock().millisecondsSinceEpoch),
+            _hiveAgo(l10n, device.lastSeen!.millisecondsSinceEpoch, pairClock().millisecondsSinceEpoch),
           );
     final path = device.online ? device.path : null;
     void menu() => unawaited(_remove(context, ref));
@@ -1099,4 +1098,15 @@ class _DeviceGlyph extends StatelessWidget {
       ),
     );
   }
+}
+
+String _hiveAgo(L10n l10n, int time, int now) {
+  final seconds = (now - time) ~/ 1000;
+  return switch (seconds) {
+    < 8 => l10n.hiveJustNow,
+    < 60 => l10n.hiveSecondsAgo(seconds),
+    < 3600 => l10n.hiveMinutesAgo(seconds ~/ 60),
+    < 86400 => l10n.hiveHoursAgo(seconds ~/ 3600),
+    _ => l10n.hiveDaysAgo(seconds ~/ 86400),
+  };
 }

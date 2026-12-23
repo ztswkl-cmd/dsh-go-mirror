@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../companion/social/social_invite_code.dart';
 import 'link_router.dart';
 
 /// An incoming invite waits in memory until the person confirms or dismisses it.
@@ -12,7 +11,6 @@ class PendingSocialInvite extends Notifier<Uri?> {
   Uri? build() => null;
 
   Future<bool> _offer(Uri uri) async {
-    if (SocialInviteCode.parse(uri) == null) return false;
     state = uri;
     return true;
   }
@@ -24,7 +22,7 @@ class PendingSocialInvite extends Notifier<Uri?> {
 }
 
 VoidCallback registerSocialInviteLinks(LinkRouter router, PendingSocialInvite pending) {
-  final off = [for (final host in SocialInviteCode.hosts) router.registerLinkHandler('$host/f', pending._offer)];
+  final off = <void Function()>[];
   return () {
     for (final unregister in off) {
       unregister();

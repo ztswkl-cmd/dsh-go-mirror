@@ -5,7 +5,7 @@
 import '../l10n/l10n.dart';
 
 /// What the menu bar asks the screens to do (lib/desktop/ui/desktop_frame.dart).
-enum DesktopCommand { newChat, search, settings, sidebar, chats, hive, devices, agents, shortcuts, checkUpdate }
+enum DesktopCommand { newChat, search, settings, sidebar, chats, devices, agents, shortcuts, checkUpdate }
 
 Map<String, Object> _command(String title, DesktopCommand id, [String? key]) => {
   'title': title,
@@ -66,7 +66,6 @@ List<Map<String, Object>> macMenuBar(L10n l10n) => [
     'title': l10n.macMenuView,
     'items': [
       _command(l10n.desktopChats, DesktopCommand.chats, '1'),
-      _command(l10n.hiveTitle, DesktopCommand.hive, '2'),
       _command(l10n.desktopDevices, DesktopCommand.devices, '3'),
       _command(l10n.desktopAgents, DesktopCommand.agents, '4'),
       _line,

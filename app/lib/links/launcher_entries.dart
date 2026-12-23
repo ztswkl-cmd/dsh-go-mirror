@@ -11,7 +11,6 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../companion/companion_agent_phone_tools.dart' show companionPhoneWindow;
 import '../l10n/l10n.dart';
 import '../state/connection_state.dart';
 import '../state/hosts_state.dart';
@@ -32,7 +31,7 @@ sealed class LauncherEntry {
     final draftId = raw['draftId'];
     final taskId = raw['taskId'];
     final taskRev = raw['taskRev'];
-    final companion = companionPhoneWindow(sessionId is String ? sessionId : null);
+    final companion = _companionPhoneWindow(sessionId is String ? sessionId : null);
     return switch (raw['kind']) {
       'new' => NewChatEntry(text: text),
       'voice' => NewChatEntry(voice: true, text: text),
@@ -214,3 +213,6 @@ final recentShortcutsProvider = Provider<List<RecentShortcut>?>((ref) {
       ),
   ];
 });
+
+String? _companionPhoneWindow(String? sessionId) =>
+    sessionId != null && sessionId.startsWith('companion:') ? sessionId.split(':')[1] : null;
