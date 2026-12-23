@@ -26,8 +26,6 @@ import '../../state/chat_reveal.dart';
 import '../../state/chat_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/fork_prompt_receipt.dart' show firstOwnForkPrompt;
-import '../../companion/companion_reply.dart' show companionHasMarks, companionWithoutMarks;
-import '../../companion/companion_state.dart' show companionSessionFilterProvider;
 import '../../state/hosts_state.dart' show HostKind, HostRef, activeHostProvider;
 import '../../state/models_state.dart' show accountRouteFor, deepSeekAccountRoute, modelCatalogProvider;
 import '../../state/regenerate.dart';
@@ -37,7 +35,6 @@ import '../../state/settings_state.dart';
 import '../../ui_config/ui_config.dart' show UiHideItem, uiHiddenProvider;
 import '../common/app_dialog.dart';
 import '../common/bleed.dart';
-import '../hive/second_look_sheet.dart';
 import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
 import '../common/ui_trace.dart';
@@ -945,13 +942,10 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       _forgetBuiltRows();
     }
     if (versionFlags?.needsPrompt == true && s.controlReady && !s.loading) _restoreVersionBinding(host);
-    // Her conversation reads as talk: marks out, what she used folded away.
-    _hers = ref.watch(companionSessionFilterProvider)(host, widget.sessionId);
     _deriveRows(
       s,
-      foldTurns: _hers || ref.watch(settingsProvider.select((s) => s.foldCompletedTurns)),
+      foldTurns: ref.watch(settingsProvider.select((s) => s.foldCompletedTurns)),
       artifacts: ref.watch(sessionArtifactsProvider(widget.sessionId)),
-      compactTools: _hers,
     );
     if (_openingVersion case final reveal?) {
       ref.listen(activeHostProvider, (_, next) {
@@ -1287,14 +1281,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   // ---------------------------------------------------------------------------
   // 显式分叉打开新对话；重答和编辑保留为同一对话的版本。
 
-  /// This is the companion's conversation (伙伴小屋).
-  bool _hers = false;
-
   Widget _reply(AssistantChatItem item, bool showActions, TurnTrace? footnote) {
-    // Her expression and action marks move her in the room; here they are not words.
-    if (_hers && companionHasMarks(item.text, streaming: item.streaming)) {
-      item = replyWithText(item, companionWithoutMarks(item.text, streaming: item.streaming));
-    }
     // A picture a media card shows is not drawn again in the reply.
     if (item.text.contains('![')) {
       if (withoutShownImages(item.text, ref.read(sessionMediaPathsProvider(widget.sessionId))) case final text?) {
@@ -1317,9 +1304,6 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       onRegenerate: prompt == null ? null : () => _regenerate(item, prompt),
       regenerating: _regeneratingId == item.id,
       onQuote: widget.onQuote == null ? null : _quote,
-      onSecondLook: prompt == null || _hers || ref.read(secondLookProvider('dsh')).isEmpty
-          ? null
-          : () => _secondLook(chat),
       footnote: footnote == null ? null : _footnote(footnote),
       onTap: stamp == null ? null : () => _toggleStamp(item.key),
       stamp: stamp == null ? null : MessageStampLine(id: item.key, open: _stamp, label: stamp),
@@ -1356,11 +1340,6 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
             : message,
       ),
     );
-  }
-
-  Future<void> _secondLook(ChatController chat) async {
-    final ask = await showSecondLookSheet(context, self: 'dsh');
-    if (ask != null) await chat.send(ask);
   }
 
   Widget _footnote(TurnTrace trace) => Consumer(

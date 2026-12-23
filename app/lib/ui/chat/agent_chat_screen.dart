@@ -44,7 +44,6 @@ import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
 import '../common/status_dot.dart';
-import '../hive/second_look_sheet.dart';
 import '../pets/pet_perch.dart';
 import '../pets/pet_stage.dart';
 import '../plugins/native/composer_capsules.dart';
@@ -760,12 +759,6 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// 「引用」 on a message: the passage above the composer.
-  Future<void> _secondLook(String backend) async {
-    final ask = await showSecondLookSheet(context, self: backend);
-    if (ask != null) await ref.read(agentChatProvider.notifier).send(ask);
-  }
-
   void _quote(String passage) {
     ref.read(composerQuoteProvider.notifier).set(_draftKey, passage);
     _focus.requestFocus();
@@ -1148,9 +1141,6 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                             onDismissQuestion: controller.dismissQuestion,
                             onOpenSubagent: _openLane,
                             onQuote: _quote,
-                            onSecondLook: ref.watch(secondLookProvider(view.backendId)).isEmpty
-                                ? null
-                                : () => unawaited(_secondLook(view.backendId)),
                             onOpenTurn: _openProgress,
                             toTop: _toTop,
                             // Under the header and the composer, as DSH's list.

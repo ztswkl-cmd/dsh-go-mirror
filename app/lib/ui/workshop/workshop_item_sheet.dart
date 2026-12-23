@@ -382,7 +382,6 @@ class _WorkshopHero extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
                   ),
-                  if (authorIslandNo case final no?) WorkshopWhaleIslandMark(no),
                 ],
               ),
               if (badges.isNotEmpty) ...[

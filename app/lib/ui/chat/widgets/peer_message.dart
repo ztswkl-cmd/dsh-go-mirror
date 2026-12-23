@@ -8,11 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
-import '../../../state/hive_state.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/text_shimmer.dart';
-import '../../hive/hive_bits.dart' show HiveMark;
-import '../../hive/hive_map.dart' show HiveTint;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../agent/agent_mark.dart';
@@ -41,7 +38,6 @@ String peerName(String address) {
 /// The mark of the agent at [address], for a tool row or peer bubble.
 Widget peerMark(String address, {required double size}) {
   if (peerIsBareRoom(address)) return AgentMark.icon(AppIcons.hive, size: size, quiet: true);
-  if (address == HiveCell.you) return HiveMark(HiveCell.you, name: appL10n.hiveYou, size: size);
   return AgentMark(id: peerBackendOf(address), label: peerName(address), size: size, quiet: true);
 }
 
@@ -52,16 +48,6 @@ String? askedIn(List<ChatItem> items, String ask) {
     return ToolView.of(item).arg('message');
   }
   return null;
-}
-
-// ── Hive context lookup ───────────────────────────────────────────────────────
-
-/// Watches live Hive state without opening extra paired-host connections:
-/// prefers the full cross-device [hiveProvider] when already alive, otherwise
-/// [hiveNearProvider] (which only reads connections the chat already holds).
-HiveModel _watchHive(WidgetRef ref, HiveModel? explicit) {
-  if (explicit != null) return explicit;
-  return ref.exists(hiveProvider) ? ref.watch(hiveProvider) : ref.watch(hiveNearProvider);
 }
 
 class _PeerIdentity {
@@ -77,10 +63,8 @@ String _stripHost(String address) {
   return at < 0 ? address : address.substring(0, at);
 }
 
-String _resolvedRoomTitle(String? roomId, HiveModel? hive, List<PeerRoomSnapshot> snapshots) {
+String _resolvedRoomTitle(String? roomId, List<PeerRoomSnapshot> snapshots) {
   if (roomId == null || roomId.isEmpty) return '';
-  final liveTitle = hive?.room(roomId)?.view.title ?? '';
-  if (liveTitle.isNotEmpty) return liveTitle;
   for (final snap in snapshots) {
     if (snap.roomId == roomId && snap.title.isNotEmpty) return snap.title;
   }
@@ -100,24 +84,20 @@ _PeerIdentity _resolveIdentity({
   required String address,
   required String label,
   required String? roomId,
-  required HiveModel? hive,
   required List<PeerRoomSnapshot> snapshots,
   required L10n l10n,
 }) {
-  if (address == HiveCell.you) {
-    return _PeerIdentity(agentId: HiveCell.you, name: l10n.hiveYou);
+  if (address == 'you') {
+    return _PeerIdentity(agentId: 'you', name: l10n.hiveYou);
   }
   if (address.isEmpty || peerIsBareRoom(address)) {
-    final title = _resolvedRoomTitle(roomId ?? peerRoomIdOf(address), hive, snapshots);
+    final title = _resolvedRoomTitle(roomId ?? peerRoomIdOf(address), snapshots);
     return _PeerIdentity(agentId: '', name: title.isNotEmpty ? title : l10n.hiveTitle, isRoom: true);
   }
   final local = _stripHost(address);
   final parts = local.split('/');
   if (parts.length >= 3 && parts[0] == 'room') {
     final rid = parts[1], seatId = parts[2];
-    if (hive?.room(rid)?.view.seats[seatId] case final seat?) {
-      return _PeerIdentity(agentId: seat.agent, name: hiveSeatName(seat));
-    }
     for (final snap in snapshots) {
       if (snap.roomId == rid && snap.seats[seatId] != null) {
         return _PeerIdentity(agentId: peerBackendFromSeat(seatId), name: snap.seats[seatId]!);
@@ -127,22 +107,8 @@ _PeerIdentity _resolveIdentity({
     return _PeerIdentity(agentId: agentId, name: _displayLabel(agentId, label));
   }
 
-  // Session address (`codex/abc` or `codex/abc@host`): prefer its Hive cell so
-  // room members show their room name and exact backend icon.
-  if (hive != null) {
-    final hostId = address.contains('@') ? address.substring(address.indexOf('@') + 1) : null;
-    for (final cell in hive.cells.values) {
-      if (cell.session != local) continue;
-      if (hostId != null && (cell.device < 0 || hive.devices[cell.device].view.id != hostId)) continue;
-      return _PeerIdentity(agentId: cell.agent, name: cell.name);
-    }
-  }
-
   // Bare seat id inside a room snapshot (task owner or news speaker).
   if (!local.contains('/') && roomId != null) {
-    if (hive?.room(roomId)?.view.seats[local] case final seat?) {
-      return _PeerIdentity(agentId: seat.agent, name: hiveSeatName(seat));
-    }
     for (final snap in snapshots) {
       if (snap.roomId == roomId && snap.seats[local] != null) {
         return _PeerIdentity(agentId: peerBackendFromSeat(local), name: snap.seats[local]!);
@@ -173,11 +139,11 @@ ShapeBorder _bubbleShape(ThemeData theme) => RoundedSuperellipseBorder(
 
 Widget _identityMark(_PeerIdentity who, {required double size}) {
   if (who.isRoom) return AgentMark.icon(AppIcons.hive, size: size, quiet: true);
-  return HiveMark(who.agentId, name: who.name, size: size);
+  return AgentMark(id: who.agentId, label: who.name, size: size, quiet: true);
 }
 
 class PeerMessages extends ConsumerWidget {
-  const PeerMessages({super.key, required this.delivery, required this.items, this.attachments, this.hive});
+  const PeerMessages({super.key, required this.delivery, required this.items, this.attachments});
 
   final PeerDelivery delivery;
 
@@ -187,14 +153,10 @@ class PeerMessages extends ConsumerWidget {
   /// Echoed images carried by a room wake, rendered beneath the bubble.
   final Widget? attachments;
 
-  /// Optional explicit Hive state for tests.
-  final HiveModel? hive;
-
   String _speakerKey(PeerEntry entry) => '${entry.address}|${entry.roomId ?? ''}';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final model = _watchHive(ref, hive);
     final entries = delivery.entries;
     // Omit repeating the room name in the context strip when the card header
     // already names that same room.
@@ -210,7 +172,6 @@ class PeerMessages extends ConsumerWidget {
           _PeerBubble(
             entry: entry,
             items: items,
-            hive: model,
             snapshots: delivery.snapshots,
             goesOn: index > 0 && _speakerKey(entries[index - 1]) == _speakerKey(entry),
             attachments: index == entries.length - 1 ? attachments : null,
@@ -222,7 +183,6 @@ class PeerMessages extends ConsumerWidget {
             child: _RoomContextStrip(
               snapshots: delivery.snapshots,
               sessionReset: delivery.sessionReset,
-              hive: model,
               headerRooms: headerRooms,
             ),
           ),
@@ -251,7 +211,6 @@ class _PeerBubble extends StatefulWidget {
   const _PeerBubble({
     required this.entry,
     required this.items,
-    required this.hive,
     required this.snapshots,
     this.speaker,
     this.goesOn = false,
@@ -260,7 +219,6 @@ class _PeerBubble extends StatefulWidget {
 
   final PeerEntry entry;
   final List<ChatItem> items;
-  final HiveModel? hive;
   final List<PeerRoomSnapshot> snapshots;
 
   /// Who says it, when that is this conversation's own agent (inside [PeerTalk]).
@@ -290,7 +248,6 @@ class _PeerBubbleState extends State<_PeerBubble> {
         address: entry.address,
         label: entry.label,
         roomId: entry.roomId,
-        hive: widget.hive,
         snapshots: widget.snapshots,
         l10n: l10n,
       ).name;
@@ -332,12 +289,11 @@ class _PeerBubbleState extends State<_PeerBubble> {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
     final entry = widget.entry;
-    final roomTitle = _resolvedRoomTitle(entry.roomId, widget.hive, widget.snapshots);
+    final roomTitle = _resolvedRoomTitle(entry.roomId, widget.snapshots);
     final identity = _resolveIdentity(
       address: widget.speaker ?? entry.address,
       label: widget.speaker != null ? '' : entry.label,
       roomId: entry.roomId,
-      hive: widget.hive,
       snapshots: widget.snapshots,
       l10n: l10n,
     );
@@ -520,13 +476,11 @@ class _RoomContextStrip extends StatefulWidget {
   const _RoomContextStrip({
     required this.snapshots,
     required this.sessionReset,
-    required this.hive,
     required this.headerRooms,
   });
 
   final List<PeerRoomSnapshot> snapshots;
   final bool sessionReset;
-  final HiveModel? hive;
   final Set<String> headerRooms;
 
   @override
@@ -545,7 +499,7 @@ class _RoomContextStripState extends State<_RoomContextStrip> {
     final newsCount = active.fold(0, (n, s) => n + s.news.length);
     final parts = <String>[];
     if (active.length == 1 && !widget.headerRooms.contains(active.first.roomId)) {
-      final title = _resolvedRoomTitle(active.first.roomId, widget.hive, widget.snapshots);
+      final title = _resolvedRoomTitle(active.first.roomId, widget.snapshots);
       parts.add(title.isNotEmpty ? l10n.hiveMsgContextRoom(title) : l10n.hiveTitle);
     }
     if (taskCount > 0) parts.add(l10n.hiveMsgContextTasks(taskCount));
@@ -558,7 +512,6 @@ class _RoomContextStripState extends State<_RoomContextStrip> {
     address: seatId,
     label: '',
     roomId: roomId,
-    hive: widget.hive,
     snapshots: widget.snapshots,
     l10n: l10n,
   ).name;
@@ -568,7 +521,6 @@ class _RoomContextStripState extends State<_RoomContextStrip> {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
-    final tint = HiveTint.of(context);
     final summary = _summary(l10n);
     if (summary.isEmpty) return const SizedBox.shrink();
     final active = [
@@ -590,7 +542,7 @@ class _RoomContextStripState extends State<_RoomContextStrip> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(AppIcons.hive, size: 13, color: tint.honey),
+                  Icon(AppIcons.hive, size: 13, color: theme.colorScheme.primary),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
@@ -636,8 +588,8 @@ class _RoomContextStripState extends State<_RoomContextStrip> {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 3),
                           child: Text(
-                            _resolvedRoomTitle(snap.roomId, widget.hive, widget.snapshots).isNotEmpty
-                                ? _resolvedRoomTitle(snap.roomId, widget.hive, widget.snapshots)
+                            _resolvedRoomTitle(snap.roomId, widget.snapshots).isNotEmpty
+                                ? _resolvedRoomTitle(snap.roomId, widget.snapshots)
                                 : l10n.hiveTitle,
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: colors.textTertiary,
@@ -659,10 +611,10 @@ class _RoomContextStripState extends State<_RoomContextStrip> {
     );
   }
 
-  Widget _taskRow(PeerRoomTask task, String roomId, L10n l10n, ThemeData theme, DshColors colors, HiveTint tint) {
+  Widget _taskRow(PeerRoomTask task, String roomId, L10n l10n, ThemeData theme, DshColors colors) {
     final (icon, color) = switch (task.state) {
-      PeerTaskState.done => (AppIcons.done, tint.honey),
-      PeerTaskState.yours || PeerTaskState.doing => (AppIcons.inProgress, tint.honey),
+      PeerTaskState.done => (AppIcons.done, theme.colorScheme.primary),
+      PeerTaskState.yours || PeerTaskState.doing => (AppIcons.inProgress, theme.colorScheme.primary),
       PeerTaskState.need => (AppIcons.question, theme.colorScheme.primary),
       PeerTaskState.open => (AppIcons.pending, colors.textTertiary),
     };
@@ -786,15 +738,13 @@ class _Quote extends StatelessWidget {
 /// line, who and the last word, that opens again at a tap. Nothing is drawn as
 /// this agent's reply, so the answer below stays the answer.
 class PeerTalk extends ConsumerStatefulWidget {
-  const PeerTalk({super.key, required this.row, required this.self, this.hive});
+  const PeerTalk({super.key, required this.row, required this.self});
 
   final PeerTalkRow row;
 
   /// The backend whose conversation this is, for its own lines.
   final String self;
 
-  /// Optional explicit Hive state for tests.
-  final HiveModel? hive;
 
   @override
   ConsumerState<PeerTalk> createState() => _PeerTalkState();
@@ -806,10 +756,9 @@ class _PeerTalkState extends ConsumerState<PeerTalk> {
 
   String _speaker(PeerLine line) => line.mine ? '' : line.message.address;
 
-  Widget _bubble(PeerLine line, HiveModel? hive, {bool goesOn = false}) => _PeerBubble(
+  Widget _bubble(PeerLine line, {bool goesOn = false}) => _PeerBubble(
     entry: PeerEntry.fromPeerMessage(line.message),
     items: const [],
-    hive: hive,
     snapshots: const [],
     speaker: line.mine ? widget.self : null,
     goesOn: goesOn,
@@ -818,7 +767,6 @@ class _PeerTalkState extends ConsumerState<PeerTalk> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final hive = _watchHive(ref, widget.hive);
     final row = widget.row;
     final before = row.earlier.isEmpty ? const <PeerLine>[] : peerTalkOf(row.earlier);
     final lines = peerTalkOf(row.tools, before: before);
@@ -826,7 +774,6 @@ class _PeerTalkState extends ConsumerState<PeerTalk> {
       address: address,
       label: label,
       roomId: peerRoomIdOf(address),
-      hive: hive,
       snapshots: const [],
       l10n: l10n,
     ).name;
@@ -893,10 +840,10 @@ class _PeerTalkState extends ConsumerState<PeerTalk> {
                 for (final (index, line) in lines.indexed)
                   if (index > 0 && _speaker(lines[index - 1]) == _speaker(line)) ...[
                     const SizedBox(height: 6),
-                    _bubble(line, hive, goesOn: true),
+                    _bubble(line, goesOn: true),
                   ] else ...[
                     if (index > 0) const SizedBox(height: 12),
-                    _bubble(line, hive),
+                    _bubble(line),
                   ],
                 for (final (index, address) in awaited.indexed) ...[
                   if (index > 0 || lines.isNotEmpty) const SizedBox(height: 12),
