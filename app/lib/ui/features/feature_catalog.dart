@@ -22,8 +22,6 @@ import '../../state/plugins_state.dart';
 import '../../state/slim_mode_state.dart';
 import '../common/feature_tile.dart';
 import '../agents/team_page.dart';
-import '../hive/hive_front.dart';
-import '../hive/hive_page.dart';
 import '../bots/bots_page.dart';
 import '../community/community_page.dart';
 import '../cordis/cordis_page.dart';
@@ -322,13 +320,6 @@ final featureSections = <FeatureSection>[
       icon: AppIcons.cordis,
       requiresDsh: true,
       native: (id) => CordisPage(sessionId: id),
-    ),
-    FeatureItem.localized(
-      id: 'hive',
-      title: (l10n) => l10n.hiveTitle,
-      summary: (l10n) => l10n.hiveSubtitle,
-      icon: AppIcons.hive,
-      native: (_) => const HiveInFront(child: HivePage()),
     ),
     FeatureItem.localized(
       id: 'agent-team',

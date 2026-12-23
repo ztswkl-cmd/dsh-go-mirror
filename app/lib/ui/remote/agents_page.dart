@@ -44,7 +44,6 @@ import '../common/list_page_row.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
 import '../features/feature_widgets.dart';
-import '../hive/hive_entry.dart';
 import '../providers/provider_widgets.dart' show FormSmallButton, ProviderDot;
 import '../providers/providers_page.dart';
 import '../shell/page_frame.dart';
@@ -290,8 +289,6 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
       ),
       actions: const [AgentRescanAction(buttonKey: ValueKey('agents-rescan'))],
       children: [
-        // A computer's window has 蜂巢 beside this page already.
-        if (!isDesktop) const HiveEntry(),
         AgentLiveCard(
           live: ref.watch(agentLiveProvider).value ?? snapshot.value?.live ?? const [],
           labelOf: (id) => backends.where((b) => b.id == id).firstOrNull?.label ?? id,
