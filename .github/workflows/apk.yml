@@ -1,0 +1,136 @@
+name: Build arm64 APK
+
+on:
+  push:
+    branches: [clean-2.3.3]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TZ: Asia/Shanghai
+  FLUTTER_VERSION: 3.47.7
+  ANDROID_NDK_VERSION: 28.2.13676358
+  GRADLE_OPTS: -Xmx3072m -XX:MaxMetaspaceSize=768m -XX:ReservedCodeCacheSize=256m -Dorg.gradle.daemon=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.workers.max=2
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xz-utils gpgv curl python3 unzip
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install Android NDK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMGR="$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          [ -n "$SDKMGR" ] || { echo 'no sdkmanager' >&2; exit 1; }
+          yes | "$SDKMGR" --licenses >/dev/null || true
+          "$SDKMGR" "ndk;${ANDROID_NDK_VERSION}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$SDK/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: flutter pub get
+        working-directory: app
+        run: flutter pub get --enforce-lockfile
+
+      - name: Restore runtime download cache
+        uses: actions/cache/restore@v4
+        with:
+          path: runtime/.cache
+          key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+          restore-keys: runtime-downloads-v1-
+
+      - name: Build arm64 runtime bundle
+        run: |
+          bash runtime/build-runtime.sh arm64-v8a
+          python3 -I tooling/check_runtime_bundle.py arm64
+
+      - name: Save runtime download cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: runtime/.cache
+          key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+
+      - name: Generate ephemeral signing key
+        run: |
+          set -euo pipefail
+          KEY_PASS="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+          echo "::add-mask::$KEY_PASS"
+          KEYSTORE="$RUNNER_TEMP/clean-release.jks"
+          umask 077
+          keytool -genkeypair -noprompt \
+            -keystore "$KEYSTORE" \
+            -alias dshclean \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$KEY_PASS" -keypass "$KEY_PASS" \
+            -dname "CN=DSH Go Clean, O=Fork, C=CN"
+          cat > app/android/key.properties <<KEYEOF
+          storeFile=$KEYSTORE
+          storePassword=$KEY_PASS
+          keyAlias=dshclean
+          keyPassword=$KEY_PASS
+          KEYEOF
+          umask 022
+
+      - name: Build release arm64 APK
+        run: |
+          tooling/build-apk.sh --no-companion --no-star
+
+      - name: Stage APK
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          VER=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' app/pubspec.yaml)
+          APK_NAME="dsh-go-clean-${VER}-arm64.apk"
+          cp app/build/app/outputs/flutter-apk/app-arm64-release.apk "dist/$APK_NAME"
+          (cd dist && sha256sum "$APK_NAME" > SHA256SUMS)
+          ls -lh dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-go-clean-apk
+          path: dist/
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VER=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' app/pubspec.yaml)
+          TAG="clean-v${VER}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.apk dist/SHA256SUMS --clobber
+          else
+            gh release create "$TAG" dist/*.apk dist/SHA256SUMS --title "DSH Go clean ${VER}" --notes "Fork of DSH Go ${VER} with Tavern, Hive, Companion, Whale Island and Skydive removed."
+          fi
