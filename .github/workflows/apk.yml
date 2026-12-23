@@ -2,7 +2,7 @@ name: Build arm64 APK
 
 on:
   push:
-    branches: [clean-2.3.3, rm-features, rm2]
+    branches: [clean-2.3.3]
   workflow_dispatch:
 
 permissions:
