@@ -597,7 +597,7 @@ class _RoomContextStripState extends State<_RoomContextStrip> {
                             ),
                           ),
                         ),
-                      for (final task in snap.tasks) _taskRow(task, snap.roomId, l10n, theme, colors, tint),
+                      for (final task in snap.tasks) _taskRow(task, snap.roomId, l10n, theme, colors),
                       if (snap.tasks.isNotEmpty && snap.news.isNotEmpty) const SizedBox(height: 4),
                       for (final item in snap.news) _newsRow(item, snap.roomId, l10n, theme, colors),
                     ],
