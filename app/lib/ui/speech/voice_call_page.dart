@@ -32,7 +32,6 @@ import '../../speech/voice_settings_model.dart' show CompanionVoiceSettings, Com
 import '../../speech/voice_cloud.dart';
 import '../../state/account_state.dart';
 import '../../state/app_notes.dart';
-import '../../state/hosts_state.dart' show activeHostProvider;
 import '../../state/notify_state.dart';
 import '../../state/voice_settings.dart';
 import '../../state/voice_state.dart';
