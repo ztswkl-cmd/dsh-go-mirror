@@ -10,7 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
-import '../../state/agent_backend_state.dart' show activeAgentBackendProvider;
 import '../../state/bots_state.dart';
 import '../../state/sessions_state.dart';
 import '../common/app_sheet.dart' show groupTitleStyle;
@@ -56,10 +55,7 @@ class AllFeaturesPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final dshAvailable = ref.watch(dshFeaturesAvailableProvider);
-    // An external agent's chat on screen is no DSH conversation to act on.
-    final sessionId = !dshAvailable || ref.watch(activeAgentBackendProvider) != null
-        ? null
-        : ref.watch(currentSessionProvider);
+    final sessionId = !dshAvailable ? null : ref.watch(currentSessionProvider);
     final title = sessionId == null
         ? null
         : ref.watch(sessionsProvider).value?.where((s) => s.sessionId == sessionId).firstOrNull?.projections.title;

@@ -12,7 +12,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../agents/header_agents.dart' show HeaderBack;
 import '../engine/file_sharing_actions.dart';
 import '../engine/root_maintenance_banner.dart';
 import '../../diagnostics/app_error_log.dart';
@@ -28,9 +27,7 @@ import '../../runtime/local_footprint.dart' show RuntimeMissing;
 import '../../runtime/runtime_bridge.dart' show RuntimePhase;
 import '../../runtime/runtime_state.dart' show localRuntimeProvider;
 import '../../speech/read_aloud.dart';
-import '../remote/agents_page.dart' show AgentsPage;
 import '../speech/voice_call_page.dart';
-import '../../state/agents_state.dart' show subagentParentProvider;
 import '../../state/attachments.dart';
 import '../../state/balance_state.dart';
 import '../../state/chat_error_text.dart';
@@ -49,6 +46,7 @@ import '../../state/exec_host_state.dart' show execHostStateProvider;
 import '../../state/features_state.dart' show agentPresetsProvider, jobsProvider, permissionStateProvider;
 import '../../state/fork_prompt_receipt.dart';
 import '../../state/hosts_state.dart' show HostKind, HostRef, activeHostProvider, hostLabel, hostsProvider;
+import '../../state/host_sessions_state.dart' show hostSessionsProvider;
 import '../../state/media_generation.dart';
 import '../../state/mention_state.dart';
 import '../../state/models_state.dart';
@@ -147,13 +145,10 @@ import 'widgets/unknown_results_banner.dart';
 /// 读 [currentSessionProvider];为 null 时是"新对话"空状态,第一次发送时
 /// 才建会话(create → select → send)。
 class ChatScreen extends ConsumerStatefulWidget {
-  const ChatScreen({super.key, this.onOpenDrawer, this.back, this.backdrop = true});
+  const ChatScreen({super.key, this.onOpenDrawer, this.backdrop = true});
 
   /// Opens the sessions drawer (the shell owns the drawer).
   final VoidCallback? onOpenDrawer;
-
-  /// Opened over another page (伙伴小屋): the header's 「‹」 returns to it.
-  final HeaderBack? back;
 
   /// False when the shell already paints the page backdrop.
   final bool backdrop;
@@ -1893,11 +1888,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       );
     }
     if (host.kind == HostKind.ssh) {
-      return ChatIdleAction(
-        message: l10n.remoteAgentsOnlyConnected,
-        label: l10n.agentBackendGroup,
-        onTap: () => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgentsPage()))),
-      );
+      // SSH hosts only run external agents now; nothing here to open.
+      return ChatIdleAction(message: l10n.remoteAgentsOnlyConnected);
     }
     return ChatIdleAction(message: l10n.computerNoDshTitle);
   }
@@ -2120,12 +2112,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         ref.watch(selectedWorkspaceProvider) ?? (newChat ? ref.watch(recentWorkspaceForNewChatProvider) : null);
     final inHostDefault = newChat && workspace == null && ref.watch(newChatInHostDefaultProvider);
     // A one-shot subagent takes no messages: DSH Web shows it read-only.
-    final readOnly =
-        sessionId != null &&
-        ref.watch(subagentParentProvider(sessionId).select((p) => p?.address.mode == SubagentMode.oneShot));
-    // A subagent conversation: 「‹ 上级对话」 takes the menu key's place, so
-    // the 新对话 key would have nothing to mirror.
-    final isChild = sessionId != null && ref.watch(subagentParentProvider(sessionId).select((p) => p != null));
+    final subagentMode = sessionId == null ? null : _subagentModeOf(ref.watch(hostSessionsProvider), sessionId);
+    final readOnly = subagentMode == SubagentMode.oneShot;
+    // A subagent conversation: the 新对话 key would have nothing to mirror.
+    final isChild = subagentMode != null;
     // A dev server still running after the turn: said under the title, as DSH Web's header does.
     final liveJobs = sessionId == null
         ? 0
@@ -2333,8 +2323,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                   sessionId: sessionId,
                   backend: 'dsh',
                   onOpenDrawer: widget.onOpenDrawer,
-                  back: widget.back,
-                  onNewChat: sessionId == null || isChild || widget.back != null
+                  onNewChat: sessionId == null || isChild
                       ? null
                       : () {
                           Feel.tick();
@@ -2874,6 +2863,19 @@ class _BalanceBannerSlot extends ConsumerWidget {
     if (!show) return const SizedBox(width: double.infinity);
     return const Padding(padding: EdgeInsets.only(bottom: 8), child: LowBalanceBanner());
   }
+}
+
+/// [sessionId] 的 subagent 模式:根对话为 null;子对话取目录条目的模式,没有就
+/// 用自身的 identity,再没有就 [SubagentMode.unknown]。
+SubagentMode? _subagentModeOf(Map<String, SessionSummary> sessions, String sessionId) {
+  final self = sessions[sessionId];
+  final parentId = self?.parentSessionId;
+  if (self == null || !self.isSubagent || parentId == null) return null;
+  SubagentCatalogEntry? entry;
+  for (final e in sessions[parentId]?.projections.subagentCatalog ?? const <SubagentCatalogEntry>[]) {
+    if (e.id == sessionId) entry = e;
+  }
+  return entry?.mode ?? self.projections.subagentIdentity?.mode ?? SubagentMode.unknown;
 }
 
 /// Strips outer padding and keyboard viewInsets for [PluginOverlayLayer] inside

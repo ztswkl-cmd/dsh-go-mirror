@@ -88,12 +88,7 @@ class DesktopShortcuts extends StatefulWidget {
   final VoidCallback onBack;
   final Widget child;
 
-  static const _digits = [
-    LogicalKeyboardKey.digit1,
-    LogicalKeyboardKey.digit2,
-    LogicalKeyboardKey.digit3,
-    LogicalKeyboardKey.digit4,
-  ];
+  static const _digits = [LogicalKeyboardKey.digit1, LogicalKeyboardKey.digit2];
 
   @override
   State<DesktopShortcuts> createState() => _DesktopShortcutsState();
@@ -165,7 +160,7 @@ class _ShortcutSheet extends StatelessWidget {
     final rows = <(String, List<List<String>>)>[
       (l10n.desktopKeySearch, [[mod, 'K']]),
       (l10n.desktopKeyNewChat, [[mod, 'N']]),
-      (l10n.desktopKeySections, [[mod, '1…4']]),
+      (l10n.desktopKeySections, [[mod, '1…2']]),
       (l10n.desktopKeySidebar, [[mod, 'B']]),
       (l10n.desktopKeySettings, [[mod, ',']]),
       (l10n.desktopKeyBack, [['Esc'], backAlt]),

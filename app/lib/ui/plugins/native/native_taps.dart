@@ -40,7 +40,6 @@ import '../../common/app_dialog.dart';
 import '../../features/feature_catalog.dart';
 import '../../files/files_page.dart' show WorkspaceFilesPage;
 import '../../root/root_settings_sheet.dart';
-import '../../session/agent_conversation_panel.dart' show AgentConversationPanel, openAgentDetail;
 import '../../session/session_artifacts.dart' show SessionArtifactsPage;
 import '../../session/session_detail_page.dart' show SessionDetailPage, SessionTab;
 import '../../settings/index/settings_pages.dart' show SettingsIndex, settingsPageForLink;
@@ -1189,17 +1188,7 @@ SessionTab? _sessionTabForParam(Object? raw) => switch (raw) {
   'overview' => SessionTab.trajectory,
   'progress' => SessionTab.progress,
   'files' => SessionTab.files,
-  'subagents' => SessionTab.subagents,
   'plugins' => SessionTab.plugins,
-  _ => null,
-};
-
-String? _agentPaneForParam(Object? raw) => switch (raw) {
-  'overview' => AgentConversationPanel.info,
-  'progress' => AgentConversationPanel.progress,
-  'files' => AgentConversationPanel.changes,
-  'subagents' => AgentConversationPanel.subagents,
-  'plugins' => AgentConversationPanel.plugins,
   _ => null,
 };
 
@@ -1225,7 +1214,6 @@ Future<void> openNativePage(
   if (os != 'ohos' && SettingsIndex.ohosOnlyLink(page)) return;
   final navigator = Navigator.of(context);
   final effectiveSession = params['sessionId'] is String ? params['sessionId'] as String : sessionId;
-  final isExternal = _isExternalSessionId(effectiveSession) || (backend != 'dsh' && params['sessionId'] == null);
   switch (page) {
     case 'new-chat':
       final sessions = ref.read(currentSessionProvider.notifier);
@@ -1247,10 +1235,6 @@ Future<void> openNativePage(
       }
       return;
     case 'session-detail':
-      if (isExternal) {
-        openAgentDetail(context, pane: _agentPaneForParam(params['tab']));
-        return;
-      }
       if (effectiveSession == null || effectiveSession.isEmpty) {
         _toast(context, context.l10n.plugslotsNeedsChat);
         return;

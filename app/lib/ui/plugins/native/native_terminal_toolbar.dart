@@ -13,7 +13,6 @@ import '../../../l10n/l10n.dart';
 import '../../../plugins/native/native_model.dart';
 import '../../../plugins/native/native_state.dart';
 import '../../../root/root_terminal_backend.dart' show rootTerminalOwner;
-import '../../../state/agent_backend_state.dart';
 import '../../common/app_dialog.dart';
 import '../../common/pressable.dart';
 import '../../terminal/terminal_palette.dart';
@@ -144,7 +143,7 @@ class _NativeTerminalToolbarState extends ConsumerState<NativeTerminalToolbar> {
   @override
   Widget build(BuildContext context) {
     if (!widget.canType || widget.sessionId == rootTerminalOwner) return const SizedBox.shrink();
-    final backend = ref.watch(activeAgentBackendProvider) ?? 'dsh';
+    const backend = 'dsh';
     final items = ref.watch(nativeTerminalToolbarProvider(backend));
     if (items.isEmpty) return const SizedBox.shrink();
     final palette = TerminalPalette.of(context);

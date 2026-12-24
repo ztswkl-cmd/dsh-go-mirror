@@ -21,8 +21,8 @@ import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
 import '../theme/theme.dart';
 import 'chat_header.dart';
 
-/// Viewport size breakpoints for chat screens: isolates [ChatScreen] and
-/// [AgentChatScreen] from per-pixel [MediaQuery.sizeOf] rebuilds during desktop
+/// Viewport size breakpoints for chat screens: isolates [ChatScreen] from
+/// per-pixel [MediaQuery.sizeOf] rebuilds during desktop
 /// sidebar folding and window resizing while still updating immediately when a
 /// breakpoint is crossed.
 class ChatViewport extends InheritedWidget {

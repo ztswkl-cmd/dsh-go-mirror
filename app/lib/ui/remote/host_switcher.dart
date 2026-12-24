@@ -17,7 +17,6 @@ import '../onboarding/local_install.dart';
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
-import 'agent_backend_section.dart';
 import 'host_key_dialog.dart';
 import 'host_status.dart';
 
@@ -88,7 +87,8 @@ class HostSheet extends ConsumerWidget {
     final active = ref.watch(activeHostProvider);
     final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
     final computers = ref.watch(computersProvider.select((s) => s.computers));
-    final onThisComputer = ref.watch(thisHostPlaceProvider) != null;
+    // On the desktop app this computer is the default host (thisComputerOverrides).
+    final onThisComputer = ref.watch(defaultHostProvider).isThisComputer;
     final account = ref.watch(relayAccountProvider).value;
     final relayHosts = account?.signedIn == true ? account!.hosts : const <RelayHost>[];
     final unmergedRelays = unmergedRelayHosts(relayHosts, computers);
@@ -176,7 +176,6 @@ class HostSheet extends ConsumerWidget {
                     ),
                 ],
               ),
-              const AgentBackendSection(),
               SheetGroup(
                 margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
                 children: [

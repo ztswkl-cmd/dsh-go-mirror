@@ -1,15 +1,13 @@
 // The desktop window: the title bar across the top, the sidebar on the left, and beside it
-// the part in front (对话, 蜂巢, 设备, Agent), each with its own stack of pages, so a page
+// the part in front (对话, 设备), each with its own stack of pages, so a page
 // opened from one pushes in beside the sidebar and comes back to where it was. The
 // conversation keeps 对话详情 on its right, as on a tablet.
 //
 // ```
 //   [▣]           ( ⌕ 搜索对话   Ctrl K )                       —  ▢  ✕
 //   ▢ 对话        │                                     │ 对话详情
-//   ⬡ 蜂巢        │            the chat                 │
-//   ▭ 设备        │      (reading column, 720 at most)  │
-//   ◎ Agent       │                                     │
-//   最近  ⋯ ✎     │                                     │
+//   ▭ 设备        │            the chat                 │
+//   最近  ⋯ ✎     │      (reading column, 720 at most)  │
 //   …             │                                     │
 //   ● 书房电脑  ⚙ │      ( composer )                   │
 // ```
@@ -23,12 +21,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/adaptive_layout_state.dart';
-import '../../state/agent_backend_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
 import '../../ui/chat/chat_chrome.dart' show ChatViewport;
 import '../../ui/features/all_features_page.dart';
-import '../../ui/remote/agent_sign_in_page.dart';
-import '../../ui/remote/agents_page.dart';
 import '../../ui/settings/settings_screen.dart';
 import '../../ui/shell/adaptive/adaptive_layout.dart';
 import '../../ui/shell/adaptive/adaptive_scaffold.dart';
@@ -52,7 +47,7 @@ import 'window_controls.dart' show windowControlsProvider;
 class DesktopFrame extends ConsumerStatefulWidget {
   const DesktopFrame({super.key, required this.chat, required this.panel});
 
-  /// The conversation (DSH's or an agent's).
+  /// The conversation.
   final Widget chat;
 
   /// 对话详情 beside it, when there is a conversation.
@@ -71,7 +66,6 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
 
   /// Built once first shown, then kept: each part stays as it was left.
   final _shown = <DesktopSection>{};
-  late final AppLifecycleListener _lifecycle;
   StreamSubscription<void>? _updateCheckRequests;
   StreamSubscription<DesktopCommand>? _menuCommands;
   bool _searching = false;
@@ -81,11 +75,6 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(
-      onResume: () {
-        if (mounted) unawaited(ref.read(agentBackendsScanProvider.notifier).maybeRefresh());
-      },
-    );
     if (isDesktop) {
       void runCheck() {
         if (!mounted) return;
@@ -124,7 +113,6 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
   void dispose() {
     unawaited(_updateCheckRequests?.cancel());
     unawaited(_menuCommands?.cancel());
-    _lifecycle.dispose();
     _fold.dispose();
     super.dispose();
   }
@@ -132,9 +120,6 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
   NavigatorState? get _front => _navigators[ref.read(desktopSectionProvider)]!.currentState;
 
   void show(DesktopSection section) {
-    if (section == DesktopSection.agents) {
-      unawaited(ref.read(agentBackendsScanProvider.notifier).maybeRefresh());
-    }
     if (ref.read(desktopSectionProvider) == section) {
       // Again: back to its first page.
       _front?.popUntil((route) => route.isFirst);
@@ -149,17 +134,8 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
     _navigators[DesktopSection.chat]!.currentState?.popUntil((route) => route.isFirst);
   }
 
-  void _signInAgent(String backendId) {
-    _showChat();
-    unawaited(_navigators[DesktopSection.chat]!.currentState?.push(AgentSignInPage.route(backendId, choose: true)));
-  }
-
   void _newChat() {
-    if (ref.read(activeAgentBackendProvider) != null) {
-      unawaited(ref.read(agentChatProvider.notifier).newChat());
-    } else {
-      ref.read(currentSessionProvider.notifier).select(null);
-    }
+    ref.read(currentSessionProvider.notifier).select(null);
     _showChat();
   }
 
@@ -172,10 +148,6 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
     try {
       final id = await showSessionSearch(navigator.context);
       if (id == null || !mounted) return;
-      if (ref.read(agentBackendChoiceProvider) != null) {
-        await ref.read(agentBackendChoiceProvider.notifier).select(null);
-        if (!mounted) return;
-      }
       ref.read(currentSessionProvider.notifier).select(id);
       _showChat();
     } finally {
@@ -235,8 +207,6 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
         show(DesktopSection.chat);
       case DesktopCommand.devices:
         show(DesktopSection.devices);
-      case DesktopCommand.agents:
-        show(DesktopSection.agents);
       case DesktopCommand.shortcuts:
         unawaited(showDesktopShortcuts(context));
       case DesktopCommand.checkUpdate:
@@ -261,7 +231,6 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
       chat: widget.chat,
       panel: widget.panel,
       section: section,
-      onChatShown: _showChat,
       child: Theme(
         data: _desktopTheme,
         child: RightClickAsLongPress(
@@ -364,7 +333,6 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
           onFeatures: _openFeatures,
           onSettings: _openSettings,
           onManageWorkspaces: () => push(const WorkspacesPage()),
-          onAgentSignIn: _signInAgent,
           onUpdate: () => unawaited(showUpdateSheet(context)),
         ),
       ),
@@ -490,14 +458,12 @@ class _FrameContent extends InheritedWidget {
     required this.chat,
     required this.panel,
     required this.section,
-    required this.onChatShown,
     required super.child,
   });
 
   final Widget chat;
   final Widget? panel;
   final DesktopSection section;
-  final VoidCallback onChatShown;
 
   static _FrameContent of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_FrameContent>()!;
 
@@ -514,7 +480,6 @@ class _Root extends StatelessWidget {
   Widget build(BuildContext context) => switch (section) {
     DesktopSection.chat => const _ChatColumns(),
     DesktopSection.devices => const DevicesPage(),
-    DesktopSection.agents => AgentsPage(onSelected: _FrameContent.of(context).onChatShown),
   };
 }
 

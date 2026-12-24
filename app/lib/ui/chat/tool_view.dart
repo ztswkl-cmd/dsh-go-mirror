@@ -9,7 +9,6 @@ import 'dsh_ui/dsh_ui_plugin.dart';
 import '../../state/sessions_state.dart' show localWorkspaceDir;
 import 'render/code_block.dart' show languageForPath;
 import 'render/diff_view.dart';
-import 'widgets/peer_message.dart' show peerName;
 
 /// 插件工具的原生卡片(结果 meta 里的 `dsh-go/view`,见
 /// `docs/design/native-plugins-views.md` §8):null = 没有;
@@ -87,11 +86,6 @@ List<QuestionReply> _parseQuestionReplies(ToolChatItem item) {
 /// 这次调用带了一张画得出来的原生卡片(插件卡片、媒体卡或提问回执)。
 bool hasToolCard(ToolChatItem item) =>
     toolCardParse(item) is DshUiParsed || toolMedia(item) != null || toolQuestionReplies(item).isNotEmpty;
-
-/// A call to another agent on this host; one that waits for the person's yes is
-/// an ordinary row, because its approval hangs there.
-bool isPeerTool(ToolChatItem item) =>
-    item.name.startsWith('peers') && item.name != 'peers_work' && item.pendingApproval == null;
 
 /// 带原生卡片的工具调用,卡片画在哪(`ToolCallRow.card`)。
 enum ToolCardPlacement {
@@ -241,8 +235,7 @@ class ToolView {
       if (arg('reply_to') != null) return appL10n.peersReply;
       final to = arg('to');
       if (to != null) {
-        final who = peerName(to);
-        return args?['expect_reply'] == false ? appL10n.peersTell(who) : appL10n.peersAsk(who);
+        return args?['expect_reply'] == false ? appL10n.peersTell(to) : appL10n.peersAsk(to);
       }
     }
     if (name == 'peers_work') {
@@ -260,13 +253,6 @@ class ToolView {
     if (name.isEmpty) return appL10n.activityToolCall;
     return ToolGlyphs.labelFor(name);
   }
-
-  /// Another agent this call is about, as an address or a name.
-  String? get peer => switch (name) {
-    'peers_send' => arg('to'),
-    'peers_read' => arg('from'),
-    _ => null,
-  };
 
   /// read / write / edit / str_replace_editor:详情里只列路径,不摊开参数。
   bool get isFileTool => const {'read', 'write', 'edit', 'str_replace_editor', 'read_image'}.contains(name);
@@ -370,7 +356,7 @@ class ToolView {
       case 'peers_send':
         return oneLine(arg('message') ?? '');
       case 'peers_read':
-        return arg('from') == null ? '' : peerName(arg('from')!);
+        return arg('from') ?? '';
       case 'peers' || 'peers_wait':
         return '';
       case 'peers_work':

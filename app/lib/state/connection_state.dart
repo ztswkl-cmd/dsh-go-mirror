@@ -5,7 +5,6 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:dsh_remote/dsh_remote.dart' show GatewayException, GatewaySession, RemoteDshClient;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../desktop/dsh_presence.dart' show dshPresenceProvider;
 import '../l10n/l10n.dart';
 import '../remote/computer/computer_link.dart';
 import '../remote/computer/computer_road.dart';
@@ -20,8 +19,6 @@ import '../runtime/container_paths.dart';
 import 'workspaces_state.dart';
 import '../runtime/runtime_state.dart';
 import '../usage/usage_stats.dart';
-import 'agent_backend_state.dart' show agentBackendChoiceProvider;
-import 'agent_host_state.dart';
 import 'computers_state.dart';
 import 'hosts_state.dart';
 import 'permission_default_repair.dart';
@@ -219,21 +216,10 @@ final sshLinkFactoryProvider = Provider<SshLinkFactory>(
   },
 );
 
-/// Where the app reaches this computer's own host (desktop; its app overrides it).
-final thisHostPlaceProvider = Provider<Future<AgentHostPlace> Function()?>((ref) => null);
-
-/// Direct connection to this computer's own agent host (desktop only), so external agent
-/// scanning and installs do not wait for `dsh web` to boot.
-final thisHostAgentsConnectionProvider = Provider<HostConnection?>((ref) => null);
-
-/// The way to a computer: its loopback for this one, its gateway for a paired one; null for one
-/// that is not known.
+/// The way to a computer: its gateway for a paired one; null for one that is not known.
 final computerRoadProvider = Provider.autoDispose.family<ComputerRoad?, HostRef>((ref, host) {
   ComputerRoad? road;
-  if (host.isThisComputer) {
-    final place = ref.watch(thisHostPlaceProvider);
-    if (place != null) road = LoopbackRoad(place);
-  } else {
+  if (!host.isThisComputer) {
     final (key, _) = ref.watch(computersProvider.select((s) => (s.byId(host.id)?.key, s.relayRevision(host.id))));
     if (key != null) {
       final computers = ref.read(computersProvider.notifier);
@@ -283,23 +269,17 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
           road: road,
           name: ref.read(hostNameProvider(host)) ?? '',
           kicks: ref.read(networkKicksProvider),
-          autoStartDsh: ref.read(agentBackendChoiceProvider) == null,
-          shouldStartDsh: () => ref.read(agentBackendChoiceProvider) == null,
+          autoStartDsh: true,
+          shouldStartDsh: () => true,
         );
-        void maybeStartDsh({required bool onlyIfSkipped}) {
-          if (ref.read(agentBackendChoiceProvider) == null &&
-              link.status.isConnected &&
-              !link.hasDsh &&
-              (!onlyIfSkipped || link.dshStartSkipped)) {
+        void maybeStartDsh() {
+          if (link.status.isConnected && !link.hasDsh && link.dshStartSkipped) {
             unawaited(link.useDsh().catchError((_) {}));
           }
         }
 
-        ref.listen(agentBackendChoiceProvider, (_, next) {
-          if (next == null) maybeStartDsh(onlyIfSkipped: false);
-        });
         final dshStartSub = link.statuses.listen((status) {
-          if (status.isConnected) maybeStartDsh(onlyIfSkipped: true);
+          if (status.isConnected) maybeStartDsh();
         });
         _observeRemoteLink(ref, link, host.kind);
         ref.onDispose(() {
@@ -455,7 +435,7 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
     var name = r.read(hostNameProvider(host));
 
     HostConnection wrap(DshClient client) => HostConnection(
-      client: link is SshHostLink ? (client..agentHost = r.read(agentHostProvider(host).notifier).connect) : client,
+      client: client,
       name: name,
       isLocal: false,
       kind: host.kind,
@@ -524,8 +504,6 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
         if (apiKey.isNotEmpty) unawaited(pushKey(client, apiKey));
       }
     });
-    // Agents on a computer have a host of their own, as long as this connection is kept.
-    if (link is SshHostLink) r.listen(agentHostProvider(host), (_, _) {});
     // After a failed first open, the link may still come back on its own
     // (network kick, "重试"): pick the client up then.
     final statuses = link.statuses.listen((s) {
@@ -780,25 +758,8 @@ final activeConnectionProvider = Provider<AsyncValue<HostConnection?>>((ref) {
   return connection;
 });
 
-/// Passively follows [activeConnectionProvider] without cold-booting `dsh web`
-/// on pure agent-host desktop sessions (`HostRef.thisComputer` with an external
-/// agent selected). Automatically refreshes once `dsh web` starts
-/// (`dshPresenceProvider`) or another caller opens [activeConnectionProvider].
+/// Passively follows [activeConnectionProvider] without cold-booting `dsh web`.
 final passiveActiveConnectionProvider = Provider<HostConnection?>((ref) {
-  final host = ref.watch(activeHostProvider);
-  final fallback = ref.watch(defaultHostProvider);
-  final onThisComputer = host.isThisComputer || (host.kind == HostKind.local && fallback.isThisComputer);
-  if (onThisComputer && ref.watch(agentBackendChoiceProvider) != null) {
-    final dshRunning = ref.watch(dshPresenceProvider.select((s) => s.value?.running == true));
-    if (!dshRunning && !ref.exists(activeConnectionProvider)) {
-      final diag = ref.read(connectionDiagnosticsProvider);
-      final sub = diag.changes.listen((_) {
-        if (ref.mounted && ref.exists(activeConnectionProvider)) ref.invalidateSelf();
-      });
-      ref.onDispose(() => unawaited(sub.cancel()));
-      return null;
-    }
-  }
   return ref.watch(activeConnectionProvider.select((c) => c.value));
 });
 

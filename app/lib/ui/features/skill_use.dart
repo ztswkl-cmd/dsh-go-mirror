@@ -11,7 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
-import '../../state/agents_state.dart' show hostSessionsProvider;
+import '../../state/host_sessions_state.dart' show hostSessionsProvider;
 import '../../state/composer_insert.dart';
 import '../../state/workspaces_state.dart';
 import '../engine_settings/field_sheets.dart' show SheetActions;

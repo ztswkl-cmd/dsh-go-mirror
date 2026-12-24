@@ -8,20 +8,16 @@ import 'package:dsh_client/dsh_client.dart' show DshGoPanel, PluginBundle;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../desktop/dsh_presence.dart' show dshPresenceProvider;
 import '../../l10n/l10n.dart';
 import '../../plugins/native/native_icons.dart';
 import '../../plugins/native/native_model.dart' show NativeCanvas;
 import '../../plugins/native/native_state.dart';
 import '../../plugins/seams/seams.dart';
-import '../../state/agent_backend_state.dart' show activeAgentBackendProvider;
 import '../../state/android_features.dart';
 import '../../state/connection_state.dart' show activeConnectionProvider;
-import '../../state/hosts_state.dart' show activeHostProvider;
 import '../../state/plugins_state.dart';
 import '../../state/slim_mode_state.dart';
 import '../common/feature_tile.dart';
-import '../agents/team_page.dart';
 import '../bots/bots_page.dart';
 import '../community/community_page.dart';
 import '../cordis/cordis_page.dart';
@@ -275,16 +271,6 @@ final featureSections = <FeatureSection>[
       native: (id) => SkillsPage(sessionId: _session(id)),
     ),
     FeatureItem.localized(
-      id: 'subagents',
-      title: (l10n) => l10n.catalogSubagents,
-      summary: (l10n) => l10n.catalogSubagentsSummary,
-      icon: AppIcons.subagents,
-      tile: FeatureKind.subagents,
-      needsSession: true,
-      requiresDsh: true,
-      action: (context, ref, id) => SessionDetailPage.open(context, _session(id), tab: SessionTab.subagents),
-    ),
-    FeatureItem.localized(
       id: 'reference',
       title: (l10n) => l10n.catalogReference,
       summary: (l10n) => l10n.catalogReferenceSummary,
@@ -320,14 +306,6 @@ final featureSections = <FeatureSection>[
       icon: AppIcons.cordis,
       requiresDsh: true,
       native: (id) => CordisPage(sessionId: id),
-    ),
-    FeatureItem.localized(
-      id: 'agent-team',
-      title: (l10n) => l10n.catalogAgentTeam,
-      summary: (l10n) => l10n.catalogAgentTeamSummary,
-      icon: AppIcons.team,
-      requiresDsh: true,
-      native: (id) => TeamPage(sessionId: id),
     ),
     FeatureItem.localized(
       id: 'cot-translation',
@@ -502,17 +480,11 @@ List<FeatureSection> _withoutCommunity(List<FeatureSection> sections) => [
 
 /// Whether DSH-only entries in 全部功能 should be shown and probed.
 ///
-/// False on hosts without DSH (`hasDsh == false`) or while an external agent is
-/// active without a live DSH connection (`hasDsh != true`). Offline DSH mode
-/// (`hasDsh == null && externalAgent == false`) stays true.
+/// False on hosts without DSH (`hasDsh == false`). Offline DSH mode
+/// (`hasDsh == null`) stays true.
 final dshFeaturesAvailableProvider = Provider.autoDispose<bool>((ref) {
-  final externalAgent = ref.watch(activeAgentBackendProvider) != null;
-  final host = ref.watch(activeHostProvider);
-  if (host.isThisComputer && externalAgent && !ref.exists(activeConnectionProvider)) {
-    return ref.watch(dshPresenceProvider).value?.running == true;
-  }
   final hasDsh = ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh));
-  return !(hasDsh == false || (externalAgent && hasDsh != true));
+  return hasDsh != false;
 });
 
 /// [sections] without DSH-only items (dropping any section left empty).

@@ -1,5 +1,5 @@
 // The phone counterpart of DSH Web's right-side session panels (trajectory,
-// changes, files, progress, context, subagents) as one full-screen page with a
+// changes, files, progress, context) as one full-screen page with a
 // glass segmented control — and, on bigger windows, the same tabs as a sheet
 // (medium) or a column beside the chat (wide).
 
@@ -12,19 +12,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/adaptive_layout_state.dart';
-import '../../state/agents_state.dart';
 import '../../state/app_notes.dart';
 import '../../state/chat_reveal.dart';
 import '../../state/chat_state.dart';
 import '../../state/features_state.dart';
 import '../../state/session_detail_state.dart';
 import '../../state/usage_state.dart';
-import '../agents/agent_widgets.dart';
 import '../chat/chat_header.dart';
 import '../chat/diff_page.dart';
 import '../chat/run_info.dart';
 import '../chat/step_detail_page.dart';
-import '../chat/tool_view.dart' show PhoneResultText;
 import '../chat/trajectory_sheet.dart';
 import '../chat/turn_summary.dart';
 import '../chat/usage_sheet.dart';
@@ -34,7 +31,6 @@ import '../chat/widgets/live_clock.dart';
 import '../common/app_sheet.dart' show SheetIconButton, kSheetGutter;
 import '../common/empty_view.dart';
 import '../common/expand_reveal.dart';
-import '../common/feature_tile.dart';
 import '../common/fade_in.dart';
 import '../common/list_page_row.dart';
 import '../common/page_hero.dart';
@@ -42,7 +38,6 @@ import '../common/segmented_pill.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/side_insets.dart';
 import '../common/status_chip.dart';
-import '../common/tool_glyph.dart';
 import '../features/feature_format.dart' show formatWhen;
 import '../features/jobs_page.dart' show JobCards;
 import '../plugins/seats/session_plugins_tab.dart';
@@ -91,10 +86,6 @@ class _DetailItems<T extends ChatItem> {
 List<ToolChatItem> watchToolItems(WidgetRef ref, String sessionId) =>
     ref.watch(chatProvider(sessionId).select((s) => _DetailItems(s.items.whereType<ToolChatItem>()))).items;
 
-/// Whether [items] show this conversation having sent out a subagent.
-bool dispatchedSubagents(Iterable<ChatItem> items) =>
-    items.whereType<ToolChatItem>().any((t) => toolKindOf(t) == ToolKind.agent);
-
 /// The whole conversation's details (a detail page): the head carries the
 /// title and a few figures, with a row of capsule tabs under it, swiped
 /// between. The head fades out on scroll and the title moves into the bar.
@@ -103,9 +94,7 @@ bool dispatchedSubagents(Iterable<ChatItem> items) =>
 /// fight the conversation drawer's gesture on the left. Wider windows change
 /// the form ([SessionDetailMode]), not the tabs or their content; all three
 /// forms share one current tab ([sessionDetailTabProvider]). Always open it
-/// through [open]. 子代理 shows once the conversation has dispatched subagents,
-/// or when opened from a subagent entry; 后台 once it has background jobs, or
-/// when opened on it.
+/// through [open]. 后台 shows once it has background jobs, or when opened on it.
 class SessionDetailPage extends ConsumerStatefulWidget {
   const SessionDetailPage({super.key, required this.sessionId, this.initialTab, this.mode = SessionDetailMode.page});
 
@@ -167,17 +156,12 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
   @override
   void initState() {
     super.initState();
-    final items = ref.read(chatProvider(widget.sessionId)).items;
-    final delegated = dispatchedSubagents(items) || ref.read(subagentLineageProvider(widget.sessionId)).isNotEmpty;
     final SessionTab initial =
         widget.initialTab ??
         (_mode == SessionDetailMode.page ? SessionTab.trajectory : ref.read(sessionDetailTabProvider));
     _baseTabs = [
       for (final tab in SessionTab.values)
-        if (tab != SessionTab.plugins &&
-            tab != SessionTab.jobs &&
-            (tab != SessionTab.subagents || delegated || initial == SessionTab.subagents))
-          tab,
+        if (tab != SessionTab.plugins && tab != SessionTab.jobs) tab,
     ];
     // Asked for, or the chat has jobs; a tab remembered from another chat is neither.
     _jobs =
@@ -783,29 +767,18 @@ class GlassSegments extends StatelessWidget {
 /// A tab's empty state: a graphic and a sentence (plus a line of detail),
 /// centred a little above the middle.
 class _Empty extends StatelessWidget {
-  const _Empty(this.title, {this.icon = AppIcons.empty, this.tile, this.message});
+  const _Empty(this.title, {this.icon = AppIcons.empty, this.message});
 
   final String title;
   final String? message;
   final IconData icon;
-
-  /// The feature's own graphic instead of [icon].
-  final FeatureKind? tile;
 
   @override
   Widget build(BuildContext context) => Align(
     alignment: const Alignment(0, -0.5),
     child: SingleChildScrollView(
       padding: const EdgeInsets.symmetric(vertical: 24),
-      child: EmptyView(
-        icon: icon,
-        art: switch (tile) {
-          final kind? => FeatureTile(kind, size: FeatureTile.empty),
-          null => null,
-        },
-        title: title,
-        message: message,
-      ),
+      child: EmptyView(icon: icon, title: title, message: message),
     ),
   );
 }
@@ -1604,125 +1577,5 @@ class JobsTab extends ConsumerWidget {
       null when jobs.hasError => _Empty(l10n.featuresJobsReadFailed, icon: AppIcons.jobs),
       null => const Center(child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 1.8))),
     };
-  }
-}
-
-// -----------------------------------------------------------------------------
-// 子代理 (subagents)
-
-/// This conversation's subagents: the lineage first (who dispatched whom and
-/// what each is doing; a row opens its own conversation, where it can be
-/// continued), then the dispatch log (what was asked, how long it took, how it
-/// went).
-class SubagentsTab extends ConsumerWidget {
-  const SubagentsTab({super.key, required this.sessionId});
-
-  final String sessionId;
-
-  void _open(BuildContext context, WidgetRef ref, SubagentNode node) {
-    selectSubagent(ref, node.address);
-    Navigator.of(context).popUntil((route) => route.isFirst);
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    final dsh = DshColors.of(context);
-    final nodes = ref.watch(subagentLineageProvider(sessionId));
-    final calls = ref
-        .watch(
-          chatProvider(sessionId).select(
-            (s) => _DetailItems(s.items.whereType<ToolChatItem>().where((item) => toolKindOf(item) == ToolKind.agent)),
-          ),
-        )
-        .items
-        .reversed
-        .toList();
-    final turns = ref.watch(chatProvider(sessionId).select((s) => s.turns));
-    if (calls.isEmpty && nodes.isEmpty) {
-      return _Empty(l10n.hubSessionNoSubagents, tile: FeatureKind.subagents);
-    }
-    TraceSpan? spanOf(String callId) {
-      for (final trace in turns) {
-        for (final span in trace.spans) {
-          if (span.callId == callId && span.kind != TraceKind.approval) {
-            return span;
-          }
-        }
-      }
-      return null;
-    }
-
-    int? turnOf(String callId) {
-      for (final trace in turns) {
-        if (trace.spans.any((s) => s.callId == callId)) return trace.turn;
-      }
-      return null;
-    }
-
-    return ListView(
-      padding: _listPadding(context),
-      children: [
-        if (nodes.isNotEmpty) ...[
-          SubagentTreeCard(title: lineageTitle(nodes), nodes: nodes, onOpen: (node) => _open(context, ref, node)),
-          if (calls.isNotEmpty) const SizedBox(height: 24),
-        ],
-        if (calls.isNotEmpty)
-          ListPageCard(
-            title: nodes.isEmpty ? null : l10n.hubSessionDelegations,
-            children: [
-              for (final (i, call) in calls.indexed)
-                FadeSlideIn(
-                  index: i,
-                  child: Builder(
-                    builder: (context) {
-                      final view = viewOfSpan(
-                        TraceSpan(
-                          kind: TraceKind.tool,
-                          step: 0,
-                          seq: call.seq ?? 0,
-                          start: DateTime(0),
-                          callId: call.callId,
-                          toolName: call.name,
-                          arguments: call.arguments,
-                        ),
-                        call,
-                      );
-                      final span = spanOf(call.callId);
-                      final turn = turnOf(call.callId);
-                      final status = switch (call.status) {
-                        _ when view.phoneResult != null => view.phoneResult!.word,
-                        ToolStatus.succeeded => l10n.commonCompleted,
-                        ToolStatus.failed => l10n.commonFailed,
-                        ToolStatus.cancelled => l10n.commonCancelled,
-                        ToolStatus.denied => l10n.commonDeclined,
-                        _ => l10n.commonInProgress,
-                      };
-                      return ListPageRow(
-                        leading: ToolGlyph(name: call.name, size: 24),
-                        title: view.summary.isEmpty ? view.verb : view.summary,
-                        subtitle: [
-                          view.verb,
-                          status,
-                          if (span?.duration case final d?) formatSpan(d),
-                          if (turn != null) l10n.hubSessionTurn(turn),
-                        ].join(' · '),
-                        subtitleColor: call.status == ToolStatus.failed && (view.phoneResult?.isFault ?? true)
-                            ? dsh.danger
-                            : null,
-                        chevron: span != null && turn != null,
-                        onTap: span == null || turn == null
-                            ? null
-                            : () =>
-                                  Navigator.of(context)
-                                      .push(StepDetailPage.route(sessionId: sessionId, turn: turn, span: span)),
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
-      ],
-    );
   }
 }

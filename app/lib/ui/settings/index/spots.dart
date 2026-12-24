@@ -70,7 +70,6 @@ enum SpotCondition {
 enum SettingsPageId {
   hub,
   models,
-  agentChannels,
   permission,
   personalization,
   replyPrefs,
@@ -396,15 +395,6 @@ final _pages = <SettingsPageMeta>[
     keywords: (l) => l.searchKwModels,
     freq: Freq.medium,
     links: const ['models'],
-  ),
-  // Agents' official sign-in or a channel (ModelChannelsPage); reached from
-  // the Agents row and search, no row of its own on the hub.
-  SettingsPageMeta(
-    SettingsPageId.agentChannels,
-    title: (l) => l.modelChannelsTitle,
-    keywords: (l) => l.searchKwAgentChannels,
-    links: const ['agent-channels'],
-    row: false,
   ),
   SettingsPageMeta(
     SettingsPageId.permission,
@@ -744,16 +734,6 @@ abstract final class Spots {
     title: (l) => l.hubSettingsCommunity,
     keywords: (l) => l.searchKwCommunity,
     condition: SpotCondition.communityShown,
-  );
-
-  // The agents the Host can run (AgentsPage); a row of the hub, not an
-  // indexed page: its rows are whatever the Host has.
-  static final agents = SettingSpot(
-    'agents',
-    page: SettingsPageId.hub,
-    group: _ai,
-    title: (l) => l.agentsTitle,
-    keywords: (l) => l.searchKwAgents,
   );
 
   // 模型.
@@ -1389,7 +1369,6 @@ final _rows = <SettingSpot>[
   Spots.language,
   Spots.askAi,
   Spots.community,
-  Spots.agents,
   Spots.addProvider,
   Spots.permissionCurrent,
   Spots.permissionDefault,

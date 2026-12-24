@@ -18,7 +18,7 @@ import '../../l10n/l10n.dart';
 import '../../pets/pet_signals.dart' show petHeadroomProvider;
 import '../../plugins/native/native_state.dart' show nativeMessageFencesProvider;
 import '../../plugins/native/native_surface.dart' show nativeTurnNoteProvider;
-import '../../state/agents_state.dart' show hostSessionsProvider, selectConversation;
+import '../../state/host_sessions_state.dart' show hostSessionsProvider;
 import '../../state/app_notes.dart';
 import '../../state/artifacts.dart';
 import '../../state/attachments.dart' show DraftAttachment;
@@ -44,7 +44,6 @@ import '../plugins/native/native_message_scope.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../update/update_sheet.dart' show checkForUpdates;
-import 'agent/agent_mark.dart';
 import 'chat_rows.dart';
 import 'chat_rows_cache.dart';
 import 'media/media_paths.dart';
@@ -63,7 +62,6 @@ import 'widgets/change_card.dart';
 import 'widgets/command_row.dart';
 import 'widgets/message_stamp.dart';
 import 'widgets/notice_row.dart';
-import 'widgets/peer_message.dart';
 import 'widgets/question_card.dart';
 import 'widgets/stream_motion.dart';
 import 'widgets/tool_row.dart';
@@ -1164,7 +1162,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   /// 间距先按它算,交接时不跳)、斜杠指令、非错误提示。
   /// 它们自带上下 4 的留白,彼此之间不再加间距(图形块之间正好 8)。
   static bool _isProcess(ChatRow? row) => switch (row) {
-    ToolCallRow() || ToolGroupRow() || PeerTalkRow() || CommandNoticeRow() => true,
+    ToolCallRow() || ToolGroupRow() || CommandNoticeRow() => true,
     AssistantRow(:final item) => item.text.trimLeft().isEmpty && (item.reasoning.trim().isNotEmpty || item.streaming),
     NoticeRowData(:final item) => item.kind != 'error',
     _ => false,
@@ -1485,7 +1483,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   /// 「子代理 · …」: that child's conversation, once the host lists it.
   bool _openSubagent(String id) {
     if (!ref.read(hostSessionsProvider).containsKey(id)) return false;
-    selectConversation(ref, id);
+    ref.read(currentSessionProvider.notifier).select(id);
     return true;
   }
 
@@ -1571,7 +1569,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     final (seq, messageKey, directTurn) = switch (row) {
       AssistantRow(:final item) => (item.seq, item.rowKey, null),
       ToolCallRow(:final item) => (item.seq, null, null),
-      ToolGroupRow(:final tools) || PeerTalkRow(:final tools) => (tools.first.seq, null, null),
+      ToolGroupRow(:final tools) => (tools.first.seq, null, null),
       TurnProcessRow(:final trace) => (null, null, trace.turn),
       _ => (null, null, null),
     };
@@ -1609,16 +1607,6 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   }
 
   Widget _userBubble(String key, UserChatItem item) {
-    final peer = parsePeerDelivery(item.requestId, item.text);
-    if (peer != null) {
-      return PeerMessages(
-        delivery: peer,
-        items: _builtState?.items ?? const [],
-        attachments: item.images.isEmpty
-            ? null
-            : SentAttachments.echoed(sessionId: widget.sessionId, images: item.images, files: const []),
-      );
-    }
     final bubble = UserBubble(
       item: item,
       text: withoutAppNotes(item.text),
@@ -1732,7 +1720,6 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
         autoAnswered: _autoAnswered,
         onOpenSubagent: _openSubagent,
       ),
-      final PeerTalkRow row => PeerTalk(row: row, self: AgentMark.dshId),
       final TurnProcessRow row => TurnProcess(
         row: row,
         settle: _settling.remove(row.key),

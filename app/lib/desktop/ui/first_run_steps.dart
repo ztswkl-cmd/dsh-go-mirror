@@ -4,21 +4,16 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
-import 'package:dsh_client/dsh_client.dart' show AgentBackendInfo, GatewayDevice;
+import 'package:dsh_client/dsh_client.dart' show GatewayDevice;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
-import '../../state/agent_backend_state.dart';
-import '../../state/agent_known_state.dart' show acpDshBackendId;
 import '../../state/settings_state.dart';
 import '../../state/update_state.dart';
 import '../../ui/common/fluid_bits.dart' show DrawnCheck;
-import '../../ui/common/status_dot.dart' show StatusTone;
-import '../../ui/remote/agent_settings_page.dart' show agentBackendStatus;
 import '../../ui/theme/app_icons.dart';
 import '../../ui/theme/theme.dart';
-import '../dsh_presence.dart';
 import '../window.dart';
 import '../windows_firewall.dart';
 import 'desktop_bits.dart';
@@ -55,11 +50,12 @@ class DesktopWizardHeading extends StatelessWidget {
   }
 }
 
-/// Step 2: live theme preview cards (Light / Dark / System) + desktop background habits.
+/// Step 1: live theme preview cards (Light / Dark / System) + desktop background habits.
 class DesktopSetupPrefsStep extends ConsumerWidget {
-  const DesktopSetupPrefsStep({super.key, required this.onBack, required this.onNext});
+  const DesktopSetupPrefsStep({super.key, this.onBack, required this.onNext});
 
-  final VoidCallback onBack;
+  /// Null on the first step, where there is nothing behind it.
+  final VoidCallback? onBack;
   final VoidCallback onNext;
 
   @override
@@ -164,12 +160,13 @@ class DesktopSetupPrefsStep extends ConsumerWidget {
         const SizedBox(height: 22),
         Row(
           children: [
-            TextButton.icon(
-              style: desktopWizardSecondaryButton(theme),
-              onPressed: onBack,
-              icon: const Icon(AppIcons.back, size: 16),
-              label: Text(l10n.desktopBack),
-            ),
+            if (onBack case final back?)
+              TextButton.icon(
+                style: desktopWizardSecondaryButton(theme),
+                onPressed: back,
+                icon: const Icon(AppIcons.back, size: 16),
+                label: Text(l10n.desktopBack),
+              ),
             const Spacer(),
             FilledButton(
               style: desktopWizardPrimaryButton(theme),
@@ -451,7 +448,7 @@ class _HabitToggleRow extends StatelessWidget {
   }
 }
 
-/// Step 3: two-column QR pairing card + guided steps + interactive Windows Firewall allow card.
+/// Step 2: two-column QR pairing card + guided steps + interactive Windows Firewall allow card.
 class DesktopSetupPhoneStep extends ConsumerStatefulWidget {
   const DesktopSetupPhoneStep({
     super.key,
@@ -753,7 +750,7 @@ class _FirewallQuickCard extends StatelessWidget {
   }
 }
 
-/// Step 4: celebratory ready receipt summarizing local agents, desktop habits, and paired phone.
+/// Step 3: celebratory ready receipt summarizing desktop habits and the paired phone.
 class DesktopSetupReadyStep extends ConsumerWidget {
   const DesktopSetupReadyStep({super.key, required this.phone, required this.onBack, required this.onStart});
 
@@ -766,14 +763,6 @@ class DesktopSetupReadyStep extends ConsumerWidget {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
-    final dsh = ref.watch(dshPresenceProvider).value;
-    final hideAcpDsh = dsh != null && dsh.installed;
-    final backends = ref.watch(agentBackendsProvider).value?.backends ?? const <AgentBackendInfo>[];
-    final readyCount =
-        (dsh != null && dsh.installed ? 1 : 0) +
-        backends
-            .where((b) => (!hideAcpDsh || b.id != acpDshBackendId) && agentBackendStatus(l10n, b).$1 == StatusTone.ok)
-            .length;
     final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
     final canCheckUpdates = ref.watch(appUpdateProvider.select((u) => u.loaded && u.checkable));
     final autoUpdate = ref.watch(appUpdateProvider.select((u) => u.autoCheck));
@@ -789,10 +778,7 @@ class DesktopSetupReadyStep extends ConsumerWidget {
       if (canCheckUpdates && autoUpdate) l10n.desktopPrefsAutoUpdate,
     ].join(' · ');
 
-    final said = [
-      if (readyCount > 0) l10n.desktopReadyAgents(readyCount),
-      if (phone != null) l10n.desktopReadyPhone(phone!.name),
-    ].join(' · ');
+    final said = [if (phone != null) l10n.desktopReadyPhone(phone!.name)].join(' · ');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -825,13 +811,6 @@ class DesktopSetupReadyStep extends ConsumerWidget {
             spacing: 12,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: _ReceiptCard(
-                  icon: AppIcons.engine,
-                  label: l10n.desktopReadyCardAgents,
-                  value: readyCount > 0 ? l10n.desktopReadyAgents(readyCount) : l10n.desktopReadyCardAgentsNone,
-                ),
-              ),
               Expanded(
                 child: _ReceiptCard(
                   icon: AppIcons.theme,

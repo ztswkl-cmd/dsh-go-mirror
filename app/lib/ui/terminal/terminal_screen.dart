@@ -13,7 +13,6 @@ import 'package:xterm/xterm.dart';
 
 import '../../l10n/l10n.dart';
 import '../../plugins/native/native_state.dart' show nativeTerminalToolbarProvider;
-import '../../state/agent_backend_state.dart';
 import '../../state/android_features.dart';
 import '../../state/terminal_state.dart';
 import '../common/brief_notice.dart';
@@ -441,7 +440,7 @@ class TerminalScreenState extends ConsumerState<TerminalScreen> with FieldPaste<
     final blocked = _blocked();
     final android = ref.watch(operatingSystemProvider) == 'android';
     final bottom = _bottom();
-    final backend = ref.watch(activeAgentBackendProvider) ?? 'dsh';
+    const backend = 'dsh';
     final showPluginToolbar =
         widget.allowPluginToolbar &&
         canType &&
