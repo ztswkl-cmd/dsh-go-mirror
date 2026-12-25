@@ -198,7 +198,11 @@ extension AgentProjections on SessionProjections {
   SubagentTiming? get subagentTiming => SubagentTiming.fromJson(values['subagentTiming']);
 
   SubagentIdentity? get subagentIdentity => SubagentIdentity.fromJson(values['subagent']);
+}
 
+// -----------------------------------------------------------------------------
+// Routing and continuation
+// -----------------------------------------------------------------------------
 
 final Expando<Map<String, SubagentAddress>> _routes = Expando('subagentRoutes');
 

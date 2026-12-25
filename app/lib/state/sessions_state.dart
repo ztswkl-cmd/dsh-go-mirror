@@ -572,8 +572,8 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   }
 
-  /// Every row of the last `session/list`, subagent children included (the
-  /// lineage in agents_state.dart is built from it). Re-read on [state].
+  /// Every row of the last `session/list`, subagent children included.
+  /// Re-read on [state].
   List<SessionSummary> get allSessions => _rows();
 
   /// Reads the list again. Asked for while a (re)connection's first list is

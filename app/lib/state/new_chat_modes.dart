@@ -13,9 +13,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'hosts_state.dart' show HostRef;
 import 'models_state.dart' show modelSelectionScopeProvider;
 
-/// Presets a new chat never offers: the companion room's own preset is set up
-/// by the room, and the diagnostics one is internal and carries no tools.
-const hiddenNewChatPresets = {'dsh-go-companion-full', 'dsh-go-diagnostics'};
+/// Presets a new chat never offers: the diagnostics one is internal and carries
+/// no tools.
+const hiddenNewChatPresets = {'dsh-go-diagnostics'};
 
 /// Presets a new chat can start with, in the Host's order.
 List<AgentPresetInfo> newChatPresets(List<AgentPresetInfo>? all) => [
