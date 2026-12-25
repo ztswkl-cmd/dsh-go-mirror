@@ -38705,12 +38705,6 @@ abstract class L10n {
   /// **'chroot 启动需要 root（su）以及包含 chroot 辅助程序的安装包'**
   String get phoneChrootUnavailable;
 
-  /// No description provided for @phoneLaunchChroot.
-  ///
-  /// In zh, this message translates to:
-  /// **'chroot'**
-  String get phoneLaunchChroot;
-
   /// No description provided for @phoneChrootLaunchFailed.
   ///
   /// In zh, this message translates to:
@@ -38728,6 +38722,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'tawcroot'**
   String get phoneLaunchTawcroot;
+
+  /// No description provided for @phoneLaunchChroot.
+  ///
+  /// In zh, this message translates to:
+  /// **'chroot'**
+  String get phoneLaunchChroot;
 
   /// No description provided for @phoneTawcLaunchFailed.
   ///

@@ -22761,25 +22761,29 @@ class L10nRu extends L10n {
   String get phoneChrootEngine => 'Запуск через chroot с root';
 
   @override
-  String get phoneChrootHint => 'По умолчанию выключен; использует root (su), чтобы смонтировать окружение в настоящем chroot вместо трансляции системных вызовов PRoot. Требует root-доступа и применяется при следующем старте. При сбое откатывается к совместимому запуску.';
+  String get phoneChrootHint =>
+      'По умолчанию выключен; использует root (su), чтобы смонтировать окружение в настоящем chroot вместо трансляции системных вызовов PRoot. Требует root-доступа и применяется при следующем старте. При сбое откатывается к совместимому запуску.';
 
   @override
-  String get phoneChrootFailedHint => 'Запуск через chroot не удался — используется совместимый запуск. Остановите движок и включите снова, чтобы повторить.';
+  String get phoneChrootFailedHint =>
+      'Запуск через chroot не удался — используется совместимый запуск. Остановите движок и включите снова, чтобы повторить.';
 
   @override
-  String get phoneChrootUnavailable => 'Для запуска через chroot нужны root (su) и сборка с вспомогательной программой chroot';
-
-  @override
-  String get phoneLaunchChroot => 'chroot';
+  String get phoneChrootUnavailable =>
+      'Для запуска через chroot нужны root (su) и сборка с вспомогательной программой chroot';
 
   @override
   String get phoneChrootLaunchFailed => 'chroot не удалось запустить';
 
   @override
-  String get phoneChrootUnsupported => 'Эти параметры запуска пока не поддерживаются chroot — используется совместимый запуск';
+  String get phoneChrootUnsupported =>
+      'Эти параметры запуска пока не поддерживаются chroot — используется совместимый запуск';
 
   @override
   String get phoneLaunchTawcroot => 'tawcroot';
+
+  @override
+  String get phoneLaunchChroot => 'chroot';
 
   @override
   String get phoneTawcLaunchFailed => 'Не удалось запустить tawcroot';

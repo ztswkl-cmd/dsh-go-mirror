@@ -21062,16 +21062,14 @@ class L10nKo extends L10n {
   String get phoneChrootEngine => 'root chroot 실행';
 
   @override
-  String get phoneChrootHint => '기본값은 꺼짐. root(su)로 실제 chroot에 실행 환경을 마운트해 PRoot의 시스템 호출 변환 없이 네이티브로 실행해요. root 권한이 필요하며 다음 시작부터 적용돼요. 실패하면 호환 실행으로 자동 전환돼요.';
+  String get phoneChrootHint =>
+      '기본값은 꺼짐. root(su)로 실제 chroot에 실행 환경을 마운트해 PRoot의 시스템 호출 변환 없이 네이티브로 실행해요. root 권한이 필요하며 다음 시작부터 적용돼요. 실패하면 호환 실행으로 자동 전환돼요.';
 
   @override
   String get phoneChrootFailedHint => 'chroot 시작에 실패해 호환 실행으로 전환됐어요. 엔진을 중지한 뒤 다시 켜서 시도할 수 있어요.';
 
   @override
   String get phoneChrootUnavailable => 'chroot 실행에는 root(su)와 chroot 도우미가 포함된 빌드가 필요해요';
-
-  @override
-  String get phoneLaunchChroot => 'chroot';
 
   @override
   String get phoneChrootLaunchFailed => 'chroot를 시작하지 못했어요';
@@ -21081,6 +21079,9 @@ class L10nKo extends L10n {
 
   @override
   String get phoneLaunchTawcroot => 'tawcroot';
+
+  @override
+  String get phoneLaunchChroot => 'chroot';
 
   @override
   String get phoneTawcLaunchFailed => 'tawcroot 시작 실패';

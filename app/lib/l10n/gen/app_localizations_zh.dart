@@ -20966,16 +20966,14 @@ class L10nZh extends L10n {
   String get phoneChrootEngine => 'root chroot 启动';
 
   @override
-  String get phoneChrootHint => '默认关闭。借助 root（su）在真实 chroot 里挂载运行环境，绕开 PRoot 的系统调用翻译层，引擎以原生方式运行。需要 root 权限，下次启动生效（与其他启动方式二选一）；失败会自动回退兼容启动。\n\n只有挂载 / chroot 这一步以 root 执行，引擎本身会降回本应用的用户身份。';
+  String get phoneChrootHint =>
+      '默认关闭。借助 root（su）在真实 chroot 里挂载运行环境，绕开 PRoot 的系统调用翻译层，引擎以原生方式运行。需要 root 权限，下次启动生效（与其他启动方式二选一）；失败会自动回退兼容启动。\n\n只有挂载 / chroot 这一步以 root 执行，引擎本身会降回本应用的用户身份。';
 
   @override
   String get phoneChrootFailedHint => 'chroot 启动失败，已切回兼容启动。停掉引擎后可重新开启再试。';
 
   @override
   String get phoneChrootUnavailable => 'chroot 启动需要 root（su）以及包含 chroot 辅助程序的安装包';
-
-  @override
-  String get phoneLaunchChroot => 'chroot';
 
   @override
   String get phoneChrootLaunchFailed => 'chroot 未启动成功';
@@ -20985,6 +20983,9 @@ class L10nZh extends L10n {
 
   @override
   String get phoneLaunchTawcroot => 'tawcroot';
+
+  @override
+  String get phoneLaunchChroot => 'chroot';
 
   @override
   String get phoneTawcLaunchFailed => 'tawcroot 未启动成功';

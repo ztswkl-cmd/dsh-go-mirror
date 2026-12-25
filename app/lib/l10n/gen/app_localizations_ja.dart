@@ -21026,16 +21026,14 @@ class L10nJa extends L10n {
   String get phoneChrootEngine => 'root chroot 起動';
 
   @override
-  String get phoneChrootHint => 'デフォルトはオフ。root（su）を使って実際の chroot に実行環境をマウントし、PRoot のシステムコール変換を介さずネイティブに実行します。root 権限が必要で、次回起動時から反映されます。失敗時は互換起動へフォールバックします。';
+  String get phoneChrootHint =>
+      'デフォルトはオフ。root（su）を使って実際の chroot に実行環境をマウントし、PRoot のシステムコール変換を介さずネイティブに実行します。root 権限が必要で、次回起動時から反映されます。失敗時は互換起動へフォールバックします。';
 
   @override
   String get phoneChrootFailedHint => 'chroot の起動に失敗したため、互換起動へ切り替えました。エンジンを停止してから再度オンにしてお試しください。';
 
   @override
   String get phoneChrootUnavailable => 'chroot 起動には root（su）と chroot ヘルパーを含むビルドが必要です';
-
-  @override
-  String get phoneLaunchChroot => 'chroot';
 
   @override
   String get phoneChrootLaunchFailed => 'chroot が起動できませんでした';
@@ -21045,6 +21043,9 @@ class L10nJa extends L10n {
 
   @override
   String get phoneLaunchTawcroot => 'tawcroot';
+
+  @override
+  String get phoneLaunchChroot => 'chroot';
 
   @override
   String get phoneTawcLaunchFailed => 'tawcroot の起動に失敗しました';
