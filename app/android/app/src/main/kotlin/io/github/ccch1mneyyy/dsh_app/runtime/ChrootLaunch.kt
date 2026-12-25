@@ -97,7 +97,7 @@ object ChrootLaunch {
         // AID_INET among them is what lets the guest open a socket.
         val status = runCatching { File("/proc/self/status").readText() }.getOrDefault("")
         val gid = Regex("^Gid:\\s*(\\d+)", RegexOption.MULTILINE).find(status)?.groupValues?.get(1)
-            ?: Os.getgid().toString()
+            ?: AndroidProcess.myUid().toString()
         val groups = Regex("^Groups:\\s*(.*)$", RegexOption.MULTILINE).find(status)?.groupValues?.get(1)
             ?.trim()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }?.joinToString(",")
             ?: ""
