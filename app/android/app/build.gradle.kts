@@ -89,6 +89,8 @@ val runtimeOut = rootProject.file("../../runtime/out")
 val tawcrootOut = rootProject.file("../../runtime/out-tawcroot")
 // libdsh-pty.so for interactive UID 0 PTY sessions (runtime/root-pty/build.py; missing = unavailable).
 val rootPtyOut = rootProject.file("../../runtime/out-root-pty")
+// libdsh-chroot.so for the root-chroot launch method (runtime/chroot/build.py; missing = unavailable).
+val chrootOut = rootProject.file("../../runtime/out-chroot")
 
 // versionCode is the build minute, same encoding as tooling/build_number.py:
 // (year - 2026) * 10^8 + MMDDhhmm at UTC+8. tooling/build-apk.sh passes it as
@@ -151,6 +153,7 @@ android {
         getByName("main") {
             jniLibs.srcDir(File(tawcrootOut, "jniLibs"))
             jniLibs.srcDir(File(rootPtyOut, "jniLibs"))
+            jniLibs.srcDir(File(chrootOut, "jniLibs"))
         }
         getByName("arm64") {
             assets.srcDir(File(runtimeOut, "arm64-v8a/assets"))

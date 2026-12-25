@@ -1,0 +1,151 @@
+package io.github.ccch1mneyyy.dsh_app.runtime
+
+import android.os.Process as AndroidProcess
+import java.io.File
+
+/**
+ * The root-chroot launch: a real mount namespace + chroot instead of PRoot's
+ * syscall translation. Only the mount/chroot step needs uid 0 (through `su`);
+ * the engine itself is dropped back to this app's uid before exec, so file
+ * ownership and every existing ownership/cleanup path stay unchanged.
+ *
+ * The guest sees the rootfs as its own `/` — no proot argv, no Direct preload.
+ */
+object ChrootLaunch {
+    const val LIBRARY = "libdsh-chroot.so"
+    const val FAILED = "chrootFailed"
+    const val UNSUPPORTED = "chrootUnsupported"
+    const val NOT_BUNDLED = "chrootNotBundled"
+    const val NO_ROOT = "chrootNoRoot"
+    const val API_TOO_OLD = "chrootApiTooOld"
+
+    class Unsupported(reason: String) : IllegalArgumentException("chroot: unsupported launch ($reason)")
+
+    /** The engine relies on these inside the rootfs; a runtime without them cannot start chrooted. */
+    private val REQUIRED_GUEST = listOf("usr/local/bin/dsh", "bin/sh", "usr/bin/env")
+
+    /**
+     * System views the guest cannot do without. The helper creates the guest-side
+     * mount points; these host paths are bound onto them.
+     */
+    private fun fixedMounts(): List<Pair<String, String>> = listOf(
+        "/system" to "/system",
+        "/apex" to "/apex",
+    )
+
+    /**
+     * Translate the prepared PRoot argv (placeholders already expanded) into the
+     * helper's own argv. Only the runtime's fixed launch shape is understood;
+     * anything else is [Unsupported] and the caller stays on the previous method.
+     *
+     * [suPath] launches the helper as uid 0; the helper then drops back to this
+     * app's uid/gid and supplementary groups (AID_INET among them — without them
+     * the guest cannot open a socket) before exec.
+     */
+    fun plan(
+        rootfs: String,
+        nativeLibraryDir: String,
+        argv: List<String>,
+        safe: Boolean,
+        suPath: String = "su",
+    ): List<String> {
+        if (safe) throw Unsupported("safe")
+        if (!File(nativeLibraryDir, LIBRARY).isFile) throw Unsupported("helper")
+        if (!rootfs.startsWith('/') || rootfs == "/" || rootfs.contains(':')) throw Unsupported("rootfs")
+        for (path in REQUIRED_GUEST) {
+            if (!File(rootfs, path).exists()) throw Unsupported("guest:$path")
+        }
+
+        val envAt = argv.indexOf("/usr/bin/env")
+        if (envAt <= 0 || argv.getOrNull(envAt + 1) != "-i") throw Unsupported("command")
+        val guestEnv = ArrayList<String>()
+        var at = envAt + 2
+        while (at < argv.size && argv[at].contains('=')) {
+            guestEnv += argv[at]
+            at++
+        }
+        if (argv.getOrNull(at) != "/bin/sh" || argv.getOrNull(at + 1) != "-c" || at + 2 >= argv.size) {
+            throw Unsupported("command")
+        }
+        val script = argv[at + 2]
+
+        // The PRoot argv's fixed mounts are replaced by the helper's own proc/sys/dev
+        // setup; only binds the runtime adds (phone storage, workspace) pass through.
+        val mounts = ArrayList<String>()
+        val seen = HashSet<String>()
+        fun addMount(value: String) {
+            val parts = value.split(':')
+            if (parts.size !in 1..2 || parts.any { !it.startsWith('/') }) return
+            val host = parts[0].trimEnd('/').ifEmpty { "/" }
+            val guest = parts.getOrElse(1) { parts[0] }.trimEnd('/').ifEmpty { "/" }
+            if (host == rootfs && guest == rootfs) return
+            if (!seen.add(guest)) return
+            mounts += "$host:$guest"
+        }
+        for (index in 0 until envAt) {
+            if (argv[index] != "-b" || index + 1 >= envAt) continue
+            val value = argv[index + 1]
+            if (value.startsWith("/proc/self/fd") || value == "/dev" || value == "/proc" || value == "/sys") continue
+            if (value.startsWith("$rootfs/")) continue // the rootfs view itself; the helper creates it
+            addMount(value)
+        }
+        for ((host, guest) in fixedMounts()) if (seen.add(guest)) mounts += "$host:$guest"
+
+        val uid = AndroidProcess.myUid().toString()
+        val gid = AndroidProcess.myGid().toString()
+        val groups = AndroidProcess.myGroups().filter { it >= 0 }.joinToString(",")
+        val args = ArrayList<String>()
+        args += File(helperStagingDir(), LIBRARY).path
+        args += listOf("--rootfs", rootfs, "--cwd", "/root")
+        for (mount in mounts) args += listOf("--mount", mount)
+        args += listOf("--uid", uid, "--gid", gid)
+        if (groups.isNotEmpty()) args += listOf("--groups", groups)
+        args += "--"
+        // After chroot the rootfs *is* `/`, so the command uses guest paths.
+        args += "/usr/bin/env"
+        args += "-i"
+        args += guestEnv
+        args += "/bin/sh"
+        args += listOf("-c", script)
+
+        // `su -c <string>` takes one command string: quote every argv word so the
+        // helper sees the same words. Its words never contain a newline.
+        val staged = File(helperStagingDir(), LIBRARY).path
+        // The root domain cannot exec a file from the app's lib dir (SELinux) and
+        // the app's own uid cannot write to /data/local/tmp, so the root shell
+        // copies the helper into place before exec'ing it.
+        val setup = "cp ${quote(File(nativeLibraryDir, LIBRARY).path)} ${quote(staged)} && " +
+            "chmod 0755 ${quote(staged)} && "
+        val command = setup + "exec " + args.joinToString(" ") { quote(it) }
+        require('\n' !in command && '\u0000' !in command) { "chroot engine: invalid helper argument" }
+        return listOf(suPath, "-c", command)
+    }
+
+    private fun quote(value: String): String {
+        require('\n' !in value && '\u0000' !in value) { "chroot engine: invalid helper argument" }
+        return "'" + value.replace("'", "'\\''") + "'"
+    }
+
+    /** Where the helper may be copied before `su` execs it (SELinux refuses the app's lib dir). */
+    fun helperStagingDir(): File = File("/data/local/tmp")
+
+    private val ROOT_PATHS = listOf(
+        "/system/bin/su", "/system/xbin/su", "/debug_ramdisk/su", "/sbin/su",
+    )
+
+    /** `su` is resolved by name on the device; absent means the feature is unavailable. */
+    fun suAvailable(): Boolean = ROOT_PATHS.any { File(it).exists() }
+
+    /**
+     * Resolve the root manager's `su`. KernelSU/Magisk/APatch all ship a
+     * `su` binary in one of these places; a missing one is a hard "no root".
+     */
+    fun suPath(): String = ROOT_PATHS.firstOrNull { File(it).exists() } ?: "su"
+
+    fun unavailable(nativeLibraryDir: String, apiLevel: Int): String? = when {
+        apiLevel < 29 -> API_TOO_OLD
+        !File(nativeLibraryDir, LIBRARY).isFile -> NOT_BUNDLED
+        !suAvailable() -> NO_ROOT
+        else -> null
+    }
+}

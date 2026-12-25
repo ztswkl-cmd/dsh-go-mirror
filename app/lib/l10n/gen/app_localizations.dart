@@ -38681,6 +38681,48 @@ abstract class L10n {
   /// **'当前安装包不含 tawcroot，或系统低于 Android 10'**
   String get phoneTawcUnavailable;
 
+  /// No description provided for @phoneChrootEngine.
+  ///
+  /// In zh, this message translates to:
+  /// **'root chroot 启动'**
+  String get phoneChrootEngine;
+
+  /// No description provided for @phoneChrootHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认关闭。借助 root（su）在真实 chroot 里挂载运行环境，绕开 PRoot 的系统调用翻译层，引擎以原生方式运行。需要 root 权限，下次启动生效（与其他启动方式二选一）；失败会自动回退兼容启动。\n\n只有挂载 / chroot 这一步以 root 执行，引擎本身会降回本应用的用户身份。'**
+  String get phoneChrootHint;
+
+  /// No description provided for @phoneChrootFailedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'chroot 启动失败，已切回兼容启动。停掉引擎后可重新开启再试。'**
+  String get phoneChrootFailedHint;
+
+  /// No description provided for @phoneChrootUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'chroot 启动需要 root（su）以及包含 chroot 辅助程序的安装包'**
+  String get phoneChrootUnavailable;
+
+  /// No description provided for @phoneLaunchChroot.
+  ///
+  /// In zh, this message translates to:
+  /// **'chroot'**
+  String get phoneLaunchChroot;
+
+  /// No description provided for @phoneChrootLaunchFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'chroot 未启动成功'**
+  String get phoneChrootLaunchFailed;
+
+  /// No description provided for @phoneChrootUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'这次的启动参数 chroot 还不支持，暂用兼容启动'**
+  String get phoneChrootUnsupported;
+
   /// No description provided for @phoneLaunchTawcroot.
   ///
   /// In zh, this message translates to:

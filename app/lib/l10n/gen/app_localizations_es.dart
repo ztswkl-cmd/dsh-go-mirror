@@ -22190,6 +22190,27 @@ class L10nEs extends L10n {
   String get phoneTawcUnavailable => 'Esta compilación no incluye tawcroot o Android es anterior a la versión 10';
 
   @override
+  String get phoneChrootEngine => 'Inicio chroot con root';
+
+  @override
+  String get phoneChrootHint => 'Desactivado por defecto; usa root (su) para montar el entorno en un chroot real en lugar de la traducción de llamadas de PRoot. Requiere acceso root y se aplica en el próximo inicio. Si falla, vuelve al inicio compatible.';
+
+  @override
+  String get phoneChrootFailedHint => 'El inicio chroot falló y se cambió al inicio compatible. Detén el motor y vuelve a activarlo para reintentar.';
+
+  @override
+  String get phoneChrootUnavailable => 'El inicio chroot requiere root (su) y una compilación con el auxiliar chroot';
+
+  @override
+  String get phoneLaunchChroot => 'chroot';
+
+  @override
+  String get phoneChrootLaunchFailed => 'el chroot no llegó a iniciarse';
+
+  @override
+  String get phoneChrootUnsupported => 'chroot no admite todavía estos ajustes de inicio; se usa el inicio compatible por ahora';
+
+  @override
   String get phoneLaunchTawcroot => 'tawcroot';
 
   @override

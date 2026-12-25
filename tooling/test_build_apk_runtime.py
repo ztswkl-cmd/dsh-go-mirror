@@ -37,6 +37,10 @@ class BuildApkRuntimeTest(unittest.TestCase):
         root_pty = self.root / "runtime/root-pty"
         root_pty.mkdir(parents=True)
         (root_pty / "build.py").write_text("import os, sys\nsys.exit(int(os.environ.get('ROOT_PTY_EXIT', '0')))\n")
+        # Stand-in for runtime/chroot/build.py: CHROOT_EXIT decides whether it "builds".
+        chroot = self.root / "runtime/chroot"
+        chroot.mkdir(parents=True)
+        (chroot / "build.py").write_text("import os, sys\nsys.exit(int(os.environ.get('CHROOT_EXIT', '0')))\n")
         # Stand-in for tooling/check_apk_jni.py: notes each APK; JNI_CHECK_EXIT decides whether it passes.
         self.jni_file = self.root / "jni-checks.txt"
         (self.root / "tooling/check_apk_jni.py").write_text(
@@ -279,6 +283,15 @@ apk.write_bytes(b'fake APK: shell flow only')
         result = self.run_script("--debug", "-f", "arm64")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("interactive root PTY will be unavailable", result.stderr)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_release_needs_libdsh_chroot_and_debug_goes_on_without_it(self):
+        self.make_bundle("arm64", 2)
+        self.env["CHROOT_EXIT"] = "1"
+        self.assert_blocked(self.run_script("--release", "-f", "arm64"), "libdsh-chroot.so did not build")
+        result = self.run_script("--debug", "-f", "arm64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("the root-chroot launch option will be unavailable", result.stderr)
         self.assertEqual(len(self.calls()), 1)
 
     def test_debug_and_profile_keep_allowing_no_runtime(self):

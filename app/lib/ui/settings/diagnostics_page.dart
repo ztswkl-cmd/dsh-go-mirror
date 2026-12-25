@@ -431,6 +431,7 @@ class RuntimeLaunchFacts extends StatelessWidget {
       'direct' => l10n.phoneLaunchDirect,
       'proot' => l10n.phoneLaunchCompatible,
       'tawcroot' => l10n.phoneLaunchTawcroot,
+      'chroot' => l10n.phoneLaunchChroot,
       'ohos-embedded' => l10n.harmonyLaunchEmbedded,
       _ => mode,
     };
@@ -459,6 +460,9 @@ class RuntimeLaunchFacts extends StatelessWidget {
               'directFailed' => l10n.phoneDirectLaunchFailed,
               'tawcrootFailed' => l10n.phoneTawcLaunchFailed,
               'tawcrootUnsupported' => l10n.phoneTawcUnsupported,
+              'chrootFailed' => l10n.phoneChrootLaunchFailed,
+              'chrootUnsupported' => l10n.phoneChrootUnsupported,
+              'chrootNotBundled' || 'chrootApiTooOld' || 'chrootNoRoot' => l10n.phoneChrootUnavailable,
               'tawcrootNotBundled' || 'tawcrootApiTooOld' => l10n.phoneTawcUnavailable,
               'safeRecovery' => l10n.phoneSafeMode,
               _ => reason,

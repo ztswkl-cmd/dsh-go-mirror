@@ -231,6 +231,14 @@ if ! python3 -I "$ROOT/runtime/root-pty/build.py"; then
   echo "build-apk: building without libdsh-pty.so; interactive root PTY will be unavailable" >&2
 fi
 
+# libdsh-chroot.so for the root-chroot launch method (su + mount namespace + chroot).
+# Release builds must carry it; other builds go on without it (the option reports unavailable).
+if ! python3 -I "$ROOT/runtime/chroot/build.py"; then
+  [[ $mode == release ]] && die "chroot: libdsh-chroot.so did not build"
+  rm -rf "$ROOT/runtime/out-chroot"
+  echo "build-apk: building without libdsh-chroot.so; the root-chroot launch option will be unavailable" >&2
+fi
+
 # aapt2 to read back what was built (optional).
 aapt2=$(command -v aapt2 || true)
 if [[ -z $aapt2 ]]; then

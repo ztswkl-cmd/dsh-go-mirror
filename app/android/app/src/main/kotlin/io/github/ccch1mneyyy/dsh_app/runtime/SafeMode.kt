@@ -105,6 +105,19 @@ object SafePolicy {
     fun tawcStartExceptionFailed(error: Throwable, tawc: Boolean, launchAttempted: Boolean): Boolean =
         tawc && launchAttempted && !CrashClassifier.isNoSpaceError(error)
 
+    /**
+     * A chroot run that never got DSH up falls back to the compatible launch
+     * for this runtime, like tawcroot: chroot's own mount setup can be refused
+     * by a device without the feature being at fault.
+     */
+    fun chrootLaunchFailed(failure: RunFailure, chroot: Boolean, launchAttempted: Boolean): Boolean =
+        chroot && launchAttempted &&
+            failure.kind != FailureKind.NO_SPACE &&
+            failure.kind != FailureKind.STARTUP_FAILED
+
+    fun chrootStartExceptionFailed(error: Throwable, chroot: Boolean, launchAttempted: Boolean): Boolean =
+        chroot && launchAttempted && !CrashClassifier.isNoSpaceError(error)
+
     const val REASON_MANUAL = "manual"
     const val REASON_AUTO = "auto"
     const val REASON_PROBATION = "probation"
