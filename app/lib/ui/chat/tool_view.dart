@@ -10,6 +10,12 @@ import '../../state/sessions_state.dart' show localWorkspaceDir;
 import 'render/code_block.dart' show languageForPath;
 import 'render/diff_view.dart';
 
+/// The first line of [text], without Markdown's marks.
+String headlineOf(String text) {
+  final line = text.split('\n').map((line) => line.trim()).firstWhere((line) => line.isNotEmpty, orElse: () => '');
+  return line.replaceFirst(RegExp(r'^(?:#{1,6}|[-*>]|\d+[.)])\s+'), '').replaceAll(RegExp(r'\*\*|__|`'), '');
+}
+
 /// 插件工具的原生卡片(结果 meta 里的 `dsh-go/view`,见
 /// `docs/design/native-plugins-views.md` §8):null = 没有;
 /// `DshUiInvalid` = 有但画不了。只在成功的调用上读;解析按 meta 对象缓存。

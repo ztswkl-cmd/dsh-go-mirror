@@ -64,7 +64,6 @@ class ChatHeader extends ConsumerStatefulWidget {
     this.detail,
     this.trailing,
     this.onOpenDrawer,
-    this.back,
     this.onTitleTap,
     this.onNewChat,
     this.onCall,
