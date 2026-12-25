@@ -92,8 +92,15 @@ object ChrootLaunch {
         for ((host, guest) in fixedMounts()) if (seen.add(guest)) mounts += "$host:$guest"
 
         val uid = AndroidProcess.myUid().toString()
-        val gid = AndroidProcess.myGid().toString()
-        val groups = AndroidProcess.myGroups().filter { it >= 0 }.joinToString(",")
+        // android.os.Process exposes only the uid and Os has no getgroups(), so the
+        // gid and the supplementary groups come from /proc/self/status. They matter:
+        // AID_INET among them is what lets the guest open a socket.
+        val status = runCatching { File("/proc/self/status").readText() }.getOrDefault("")
+        val gid = Regex("^Gid:\\s*(\\d+)", RegexOption.MULTILINE).find(status)?.groupValues?.get(1)
+            ?: Os.getgid().toString()
+        val groups = Regex("^Groups:\\s*(.*)$", RegexOption.MULTILINE).find(status)?.groupValues?.get(1)
+            ?.trim()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }?.joinToString(",")
+            ?: ""
         val args = ArrayList<String>()
         args += File(helperStagingDir(), LIBRARY).path
         args += listOf("--rootfs", rootfs, "--cwd", "/root")
