@@ -46,8 +46,10 @@ extension SessionActivationApi on DshClient {
         identical(mux.generation, generation) &&
         mux.state == DshConnectionState.connected;
     if (!current() || !allowed() || !current()) return Future.value(false);
+    // Only a plain session address can take interaction activation (a routed
+    // subagent child carries its parent address instead).
+    if (subagentRoute(sessionId) != null) return Future.value(false);
     final address = sessionAddressOf(sessionId);
-    if (address['kind'] != 'session') return Future.value(false);
     final epochState = _epochActivations[epoch] ??= _EpochActivation();
     if (epochState.requested) return Future.value(true);
     var state = _releaseChecks[this];
