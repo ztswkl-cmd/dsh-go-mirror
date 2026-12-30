@@ -18,6 +18,7 @@ import '../../l10n/l10n.dart';
 import '../../pets/pet_signals.dart' show petHeadroomProvider;
 import '../../plugins/native/native_state.dart' show nativeMessageFencesProvider;
 import '../../plugins/native/native_surface.dart' show nativeTurnNoteProvider;
+import '../../state/agents_state.dart' show selectConversation;
 import '../../state/host_sessions_state.dart' show hostSessionsProvider;
 import '../../state/app_notes.dart';
 import '../../state/artifacts.dart';
@@ -1483,7 +1484,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   /// 「子代理 · …」: that child's conversation, once the host lists it.
   bool _openSubagent(String id) {
     if (!ref.read(hostSessionsProvider).containsKey(id)) return false;
-    ref.read(currentSessionProvider.notifier).select(id);
+    selectConversation(ref, id);
     return true;
   }
 

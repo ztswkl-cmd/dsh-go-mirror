@@ -10,6 +10,7 @@ enum SessionTab {
   files,
   progress,
   context,
+  subagents,
 
   /// The conversation's background jobs (`job/list`); only while it has some.
   jobs,
@@ -23,6 +24,7 @@ enum SessionTab {
     SessionTab.files => appL10n.hubTabFiles,
     SessionTab.progress => appL10n.hubTabProgress,
     SessionTab.context => appL10n.hubTabContext,
+    SessionTab.subagents => appL10n.hubTabSubagents,
     SessionTab.jobs => appL10n.hubTabJobs,
     SessionTab.plugins => appL10n.hubPlugins,
   };

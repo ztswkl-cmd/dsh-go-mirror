@@ -279,7 +279,9 @@ Future<void> runNativeAction(
       if (!context.mounted || !current()) return;
       if (!effect.needsTap) continue;
       if (effect is AttachEffect) {
-        if (!effect.effect.isAsset || !plugin.capabilities.contains('attach') || attachedCount >= NativeLimits.attachMaxFiles) {
+        if (!effect.effect.isAsset ||
+            !plugin.capabilities.contains('attach') ||
+            attachedCount >= NativeLimits.attachMaxFiles) {
           issues.add(NativeIssue('/effects', nativeIssueText('bad-effect'), code: 'bad-effect'));
           continue;
         }
@@ -1188,6 +1190,7 @@ SessionTab? _sessionTabForParam(Object? raw) => switch (raw) {
   'overview' => SessionTab.trajectory,
   'progress' => SessionTab.progress,
   'files' => SessionTab.files,
+  'subagents' => SessionTab.subagents,
   'plugins' => SessionTab.plugins,
   _ => null,
 };

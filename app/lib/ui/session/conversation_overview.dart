@@ -18,13 +18,14 @@ import '../../state/chat_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/features_state.dart';
 import '../../state/header_schedule_state.dart';
-import '../../state/host_sessions_state.dart' show hostSessionsProvider;
+import '../../state/agents_state.dart' show selectSubagent, subagentLineageProvider, subagentParentProvider;
 import '../../state/models_state.dart';
 import '../../state/session_detail_state.dart';
 import '../../state/session_modes.dart';
 import '../../state/session_search.dart' show folderLabel;
 import '../../state/sessions_state.dart';
 import '../../state/usage_state.dart';
+import '../agents/agent_widgets.dart';
 import '../chat/header_schedule.dart' show showHeaderSchedules;
 import '../chat/header_schedule_format.dart' show scheduleStamp;
 import '../chat/model_sheet.dart';
@@ -53,19 +54,6 @@ import 'session_detail_page.dart';
 /// How many rows a card lists before 「还有 N 个」.
 const panelCardRows = 3;
 
-/// [sessionId] 的 subagent 模式:根对话为 null;子对话取目录条目的模式,没有就
-/// 用自身的 identity,再没有就 [SubagentMode.unknown]。
-SubagentMode? _subagentModeOf(Map<String, SessionSummary> sessions, String sessionId) {
-  final self = sessions[sessionId];
-  final parentId = self?.parentSessionId;
-  if (self == null || !self.isSubagent || parentId == null) return null;
-  SubagentCatalogEntry? entry;
-  for (final e in sessions[parentId]?.projections.subagentCatalog ?? const <SubagentCatalogEntry>[]) {
-    if (e.id == sessionId) entry = e;
-  }
-  return entry?.mode ?? self.projections.subagentIdentity?.mode ?? SubagentMode.unknown;
-}
-
 class ConversationOverview extends ConsumerWidget {
   const ConversationOverview({super.key, required this.sessionId});
 
@@ -85,6 +73,7 @@ class ConversationOverview extends ConsumerWidget {
         NativeOverviewCards(sessionId: sessionId),
         _Progress(sessionId: sessionId),
         _Jobs(sessionId: sessionId),
+        _Subagents(sessionId: sessionId),
       ],
     );
   }
@@ -270,7 +259,9 @@ class _Title extends ConsumerWidget {
       listed,
     ].map((t) => t?.trim()).firstWhere((t) => t?.isNotEmpty ?? false, orElse: () => null);
     // A one-shot subagent is named by the task it was given.
-    final readOnly = _subagentModeOf(ref.watch(hostSessionsProvider), sessionId) == SubagentMode.oneShot;
+    final readOnly = ref.watch(
+      subagentParentProvider(sessionId).select((p) => p?.address.mode == SubagentMode.oneShot),
+    );
     final turns = ref.watch(chatProvider(sessionId).select((s) => s.turns));
     final running = turns.any((t) => t.running);
     final shown = title ?? l10n.commonNewChat;
@@ -577,7 +568,7 @@ class _Basics extends ConsumerWidget {
             !identical(ref.read(activeConnectionProvider).value?.client, client) ||
             ref.read(currentSessionProvider) != sessionId ||
             // The list can learn what kind of subagent this is while the sheet is open.
-            _subagentModeOf(ref.read(hostSessionsProvider), sessionId) == SubagentMode.oneShot) {
+            ref.read(subagentParentProvider(sessionId))?.address.mode == SubagentMode.oneShot) {
           return;
         }
         ref.read(chatProvider(sessionId).notifier).setModel(selection);
@@ -588,7 +579,9 @@ class _Basics extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // A one-shot subagent takes no messages, nor another model or permissions.
-    final readOnly = _subagentModeOf(ref.watch(hostSessionsProvider), sessionId) == SubagentMode.oneShot;
+    final readOnly = ref.watch(
+      subagentParentProvider(sessionId).select((p) => p?.address.mode == SubagentMode.oneShot),
+    );
     final model = ref.watch(chatProvider(sessionId).select((s) => s.model));
     final catalog = ref.watch(currentModelCatalogProvider);
     final effective = model ?? catalog?.defaultSelection;
@@ -832,3 +825,36 @@ class _Jobs extends ConsumerWidget {
   }
 }
 
+// -----------------------------------------------------------------------------
+// 子代理: who this conversation sent out, and how each is doing.
+
+class _Subagents extends ConsumerWidget {
+  const _Subagents({required this.sessionId});
+
+  final String sessionId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final nodes = ref.watch(subagentLineageProvider(sessionId));
+    if (nodes.isEmpty) return const SizedBox.shrink();
+    void more() => _openTab(context, sessionId, SessionTab.subagents);
+    return PanelCard(
+      title: l10n.hubTabSubagents,
+      summary: Text(lineageSubtitle(nodes) ?? lineageTitle(nodes)),
+      onMore: more,
+      children: [
+        for (final node in nodes.take(panelCardRows))
+          SubagentRow(
+            node: node,
+            onOpen: (node) {
+              selectSubagent(ref, node.address);
+              ConversationPanelClose.of(context);
+            },
+          ),
+        if (nodes.length > panelCardRows)
+          PanelMore(label: l10n.shellPanelMore(nodes.length - panelCardRows), onTap: more),
+      ],
+    );
+  }
+}

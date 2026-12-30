@@ -13,8 +13,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../desktop/platform.dart';
 import '../../l10n/l10n.dart';
+import '../../state/agents_state.dart' show headerAgentsProvider;
 import '../../state/header_schedule_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
+import '../agents/header_agents.dart' show HeaderLeadSlot, HeaderTrailingSlot;
 import '../common/fluid_bits.dart';
 import '../common/progressive_blur.dart';
 import '../common/smooth_size.dart';
@@ -242,24 +244,26 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                 titleFloor: titleFloor,
                 clockExtra: clockExtra,
                 children: [
-                  // 抽屉键:宽窗口上由左侧导航栏接管时这里让位。
-                  !(chrome?.showsMenuKey ?? true)
-                      ? const SizedBox.shrink()
-                      : SizedBox.square(
-                          key: const ValueKey('chat-menu'),
-                          dimension: 44,
-                          child: GlassSurface(
-                            tier: GlassTier.chrome,
-                            style: headerButtonStyle,
-                            circle: true,
-                            grouped: true,
-                            onTap: widget.onOpenDrawer,
-                            child: Tooltip(
-                              message: chrome?.menuTooltip ?? l10n.chatChats,
-                              child: Center(child: Icon(AppIcons.menu, size: 22, color: colors.onSurface)),
+                  // 左侧键:子代理会话里换成「‹ 上级对话」,其余为抽屉键(宽窗口上由左侧导航栏接管时让位)。
+                  HeaderLeadSlot(
+                    menu: !(chrome?.showsMenuKey ?? true)
+                        ? const SizedBox.shrink()
+                        : SizedBox.square(
+                            key: const ValueKey('chat-menu'),
+                            dimension: 44,
+                            child: GlassSurface(
+                              tier: GlassTier.chrome,
+                              style: headerButtonStyle,
+                              circle: true,
+                              grouped: true,
+                              onTap: widget.onOpenDrawer,
+                              child: Tooltip(
+                                message: chrome?.menuTooltip ?? l10n.chatChats,
+                                child: Center(child: Icon(AppIcons.menu, size: 22, color: colors.onSurface)),
+                              ),
                             ),
                           ),
-                        ),
+                  ),
                   Semantics(
                     button: widget.onTitleTap != null,
                     hint: widget.onTitleTap == null ? null : l10n.chatViewChatDetails,
@@ -293,7 +297,7 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    _ChatHeaderTitle(widget.title, style: titleStyle),
+                                    _ChatHeaderTitle(widget.title, style: titleStyle, parent: widget.dshSession),
                                     _StatusLine(
                                       status: Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -346,15 +350,12 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                       ),
                     ),
                   ),
-                  // 模型胶囊。Flexible: 标题让出它要的宽度。
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (widget.trailing case final trailing?) ...[
-                        const SizedBox(width: _trailingGap),
-                        Flexible(child: _ChipSlot(child: trailing)),
-                      ],
-                    ],
+                  // 子代理胶囊,然后是模型胶囊(子代理会话没有模型胶囊)。Flexible: 标题让出它要的宽度。
+                  HeaderTrailingSlot(
+                    trailing: switch (widget.trailing) {
+                      final trailing? => Flexible(child: _ChipSlot(child: trailing)),
+                      null => null,
+                    },
                   ),
                   // 语音通话, then 新对话: it mirrors the menu key and is gone on
                   // the new-chat screen. On a wide window the key that unfolds
@@ -894,20 +895,25 @@ class _RenderStatusLine extends RenderBox
 
 /// 顶栏标题文字：开启 `AppMotion.textScramble` 时零抖动解码过渡，关闭时保持原样。
 class _ChatHeaderTitle extends ConsumerWidget {
-  const _ChatHeaderTitle(this.title, {this.style});
+  const _ChatHeaderTitle(this.title, {this.style, this.parent = true});
 
   final String title;
   final TextStyle? style;
 
+  /// A subagent's chat shows its parent's routing title handling ([ChatHeader.dshSession]).
+  final bool parent;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final parent = this.parent ? ref.watch(headerAgentsProvider(ref.watch(currentSessionProvider) ?? '')).parent : null;
+    final shown = parent?.label ?? title;
     if (!AppMotion.textScramble(context)) {
       return FluidTextSwap(
-        value: title,
-        child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+        value: shown,
+        child: Text(shown, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
       );
     }
-    return TextScramble(title, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
+    return TextScramble(shown, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
   }
 }
 
