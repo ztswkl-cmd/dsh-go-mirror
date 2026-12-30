@@ -115,6 +115,7 @@ class DshProcess(
             else DirectLaunch.select(rootfs, directEngine, safe, directFailed)
         // Only PRoot's fake hard links stand in the way: tidy them once no runtime process is left.
         val tidy = selection.fallbackReason == DirectLaunch.INCOMPATIBLE
+        if (chrootReady) runChrootReap("pre-launch")
         val cleanup = reapStrays(allowObservationGap = true)
         if (tidy && cleanup.complete) selection = tidyLinks(binds)
         chroot = chrootReady && selection.direct
@@ -421,10 +422,17 @@ class DshProcess(
                     // Reap tracees before waiting: an OEM Process.waitFor may not
                     // return until they exit. The waiter still retains this owner.
                     killStrays()
+                    if (chroot) runChrootReap("stop")
                     p.waitFor()
                 }
             }
         }
+    }
+
+    /** Root sweep of leftover chroot processes for this rootfs (reaches root-domain orphans). */
+    private fun runChrootReap(reason: String) {
+        val out = ChrootLaunch.reap(rootfs, context.applicationInfo.nativeLibraryDir)
+        if (!out.isNullOrBlank()) listener.onLog("[dsh-app] chroot reap ($reason): $out", "system")
     }
 
     private fun waitExit(p: Process, millis: Long): Boolean {

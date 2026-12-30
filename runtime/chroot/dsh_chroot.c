@@ -8,22 +8,33 @@
  *
  * Usage: libdsh-chroot.so --rootfs DIR [--mount HOST:GUEST]...
  *                            --uid N --gid N [--groups N,...]
- *                            [--cwd DIR]
+ *                            [--cwd DIR] [--context SELINUX_CTX]
  *                            -- COMMAND...
+ *        libdsh-chroot.so --reap --rootfs DIR --uid N
  *
  * GUEST paths are guest-absolute (as the engine sees them: `/system`,
  * `/sdcard`, `/sys/fs/selinux`); this program places them inside the rootfs.
  * Everything the engine needs is assembled by the Kotlin planner; this program
  * only mounts, chroots and execs. It must be invoked away from the app's
  * private lib directory (SELinux does not allow the root domain to exec there).
+ *
+ * Because `su` starts this helper in its root SELinux domain (e.g. `ksu`) and a
+ * uid change alone never changes that domain, an engine left in that domain is
+ * invisible to the app's `hidepid` /proc mount (SELinux denies app -> root-domain
+ * ptrace) and rejects every signal from the app. `--context` moves the dropped
+ * process back into the app's own SELinux domain before exec. `--reap` sweeps
+ * leftover chrooted processes of this rootfs as root so orphans from an older
+ * build (or a failed switch) can never keep a session's write lock alive.
  */
 #define _GNU_SOURCE
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
 #include <limits.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +42,7 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef MS_REC
@@ -106,18 +118,180 @@ static void split_mount(char *value, char **host, char **guest) {
     else { *colon = '\0'; *host = value; *guest = colon + 1; }
 }
 
+/* Write the app's SELinux context into this process before exec. Non-fatal:
+ * if a policy refuses the transition, root-based --reap still cleans us up. */
+static void apply_selinux_context(const char *ctx) {
+    if (ctx == NULL || ctx[0] == '\0') return;
+    int fd = open("/proc/self/attr/current", O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+        fprintf(stderr, "dsh-chroot: warning: open attr/current: %s\n", strerror(errno));
+        return;
+    }
+    size_t len = strlen(ctx);
+    ssize_t written = write(fd, ctx, len);
+    int saved = errno;
+    close(fd);
+    if (written != (ssize_t)len) {
+        fprintf(stderr, "dsh-chroot: warning: setcon %s failed: %s\n", ctx, strerror(saved));
+    }
+}
+
+/* Read a process's ppid and state (field 3 & 4 of /proc/PID/stat, skipping comm). */
+static pid_t read_stat_fields(pid_t pid, char *stateOut) {
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    FILE *f = fopen(path, "re");
+    if (f == NULL) return -1;
+    char line[1024];
+    size_t n = fread(line, 1, sizeof(line) - 1, f);
+    fclose(f);
+    if (n == 0) return -1;
+    line[n] = '\0';
+    char *p = strrchr(line, ')');
+    if (p == NULL || p[1] != ' ') return -1;
+    if (stateOut != NULL) *stateOut = p[2];
+    return (pid_t)strtol(p + 3, NULL, 10);
+}
+
+static bool process_gone(pid_t pid) {
+    char state = '\0';
+    if (kill(pid, 0) != 0 && errno == ESRCH) return true;
+    read_stat_fields(pid, &state);
+    return state == 'Z' || state == 'X';
+}
+
+/* Kill leftover processes rooted in ROOTFS (plus their same-uid descendants)
+ * as root: covers both dropped children and engines whose SELinux domain kept
+ * them out of the app's view. Never touches our own ancestry. */
+static int reap_rootfs(const char *rootfs, uid_t target_uid) {
+    struct stat rootSt;
+    if (stat(rootfs, &rootSt) != 0) {
+        fprintf(stderr, "dsh-chroot: reap: stat rootfs: %s\n", strerror(errno));
+        return 1;
+    }
+
+    enum { MAX_PIDS = 4096 };
+    static pid_t found[MAX_PIDS];
+    static pid_t pairs_pid[MAX_PIDS];
+    static pid_t pairs_ppid[MAX_PIDS];
+    int count = 0;
+    int pairCount = 0;
+
+    DIR *dir = opendir("/proc");
+    if (dir == NULL) {
+        fprintf(stderr, "dsh-chroot: reap: opendir /proc: %s\n", strerror(errno));
+        return 1;
+    }
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        if (ent->d_name[0] < '0' || ent->d_name[0] > '9') continue;
+        char *end = NULL;
+        long p = strtol(ent->d_name, &end, 10);
+        if (*end != '\0' || p <= 1 || p > INT_MAX) continue;
+        pid_t pid = (pid_t)p;
+        if (pid == getpid()) continue;
+
+        char path[64];
+        struct stat st;
+        snprintf(path, sizeof(path), "/proc/%d", (int)pid);
+        if (stat(path, &st) != 0 || st.st_uid != target_uid) continue;
+
+        char procState = '\0';
+        pid_t ppid = read_stat_fields(pid, &procState);
+        if (procState == 'Z' || procState == 'X') continue;
+        if (pairCount < MAX_PIDS && ppid >= 0) {
+            pairs_pid[pairCount] = pid;
+            pairs_ppid[pairCount] = ppid;
+            pairCount++;
+        }
+
+        snprintf(path, sizeof(path), "/proc/%d/root", (int)pid);
+        struct stat rootPidSt;
+        if (stat(path, &rootPidSt) != 0) continue;
+        if (rootPidSt.st_dev == rootSt.st_dev && rootPidSt.st_ino == rootSt.st_ino) {
+            if (count < MAX_PIDS) found[count++] = pid;
+        }
+    }
+    closedir(dir);
+
+    /* Protect our own ancestor chain (su shell / app) explicitly. */
+    static pid_t ancestors[128];
+    int nanc = 0;
+    pid_t walk = getpid();
+    while (walk > 1 && nanc < 128) {
+        ancestors[nanc++] = walk;
+        pid_t next = read_stat_fields(walk, NULL);
+        if (next <= 1 || next == walk) break;
+        walk = next;
+    }
+
+    /* Also include same-uid descendants of matched roots (they may have chdir'd
+     * or unshared into a child namespace of their own). */
+    bool added = true;
+    while (added) {
+        added = false;
+        for (int i = 0; i < pairCount; i++) {
+            bool present = false;
+            for (int j = 0; j < count; j++) {
+                if (found[j] == pairs_pid[i]) { present = true; break; }
+            }
+            if (present) continue;
+            bool parentOwned = false;
+            for (int j = 0; j < count; j++) {
+                if (found[j] == pairs_ppid[i]) { parentOwned = true; break; }
+            }
+            if (parentOwned && count < MAX_PIDS) {
+                found[count++] = pairs_pid[i];
+                added = true;
+            }
+        }
+    }
+
+    int targets = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        int sig = pass == 0 ? SIGTERM : SIGKILL;
+        for (int i = 0; i < count; i++) {
+            pid_t pid = found[i];
+            bool isAncestor = false;
+            for (int a = 0; a < nanc; a++) {
+                if (ancestors[a] == pid) { isAncestor = true; break; }
+            }
+            if (isAncestor || process_gone(pid)) continue;
+            if (kill(pid, sig) == 0 && pass == 0) targets++;
+        }
+        /* Wait briefly for them to close their session locks. */
+        int settleMs = pass == 0 ? 2000 : 300;
+        for (int waitMs = 0; waitMs < settleMs; waitMs += 50) {
+            int still = 0;
+            for (int i = 0; i < count; i++) {
+                if (!process_gone(found[i])) still++;
+            }
+            if (still == 0) break;
+            struct timespec ts = {0, 50 * 1000 * 1000};
+            nanosleep(&ts, NULL);
+        }
+    }
+    fprintf(stderr, "dsh-chroot: reap: signaled %d leftover process(es) under rootfs\n", targets);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const char *rootfs = NULL;
     const char *cwd = "/root";
+    const char *selinuxCtx = NULL;
     uid_t uid = (uid_t)-1;
     gid_t gid = (gid_t)-1;
     gid_t groups[64];
     int ngroups = 0;
+    bool reapMode = false;
     char **command = NULL;
     int argv_end = argc;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--") == 0) { command = &argv[i + 1]; argv_end = i; break; }
+        if (strcmp(argv[i], "--reap") == 0) { reapMode = true; continue; }
+        if (strcmp(argv[i], "--context") == 0 && i + 1 < argc) { selinuxCtx = argv[++i]; continue; }
+        if (strncmp(argv[i], "--context=", 10) == 0) { selinuxCtx = argv[i] + 10; continue; }
         if (strcmp(argv[i], "--rootfs") == 0 && i + 1 < argc) rootfs = argv[++i];
         else if (strncmp(argv[i], "--rootfs=", 9) == 0) rootfs = argv[i] + 9;
         else if (strcmp(argv[i], "--cwd") == 0 && i + 1 < argc) cwd = argv[++i];
@@ -130,6 +304,10 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--mount") == 0 && i + 1 < argc) i++;
         else if (strncmp(argv[i], "--mount=", 8) == 0) continue;
         else usage();
+    }
+    if (reapMode) {
+        if (rootfs == NULL || uid == (uid_t)-1) usage();
+        return reap_rootfs(rootfs, uid);
     }
     if (rootfs == NULL || command == NULL || *command == NULL) usage();
 
@@ -199,6 +377,7 @@ int main(int argc, char **argv) {
     }
     if (gid != (gid_t)-1 && setgid(gid) != 0) die("setgid");
     if (uid != (uid_t)-1 && setuid(uid) != 0) die("setuid");
+    apply_selinux_context(selinuxCtx);
 
     execv(command[0], command);
     die("execv");

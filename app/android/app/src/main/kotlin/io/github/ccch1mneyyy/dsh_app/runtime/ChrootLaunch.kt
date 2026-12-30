@@ -2,6 +2,8 @@ package io.github.ccch1mneyyy.dsh_app.runtime
 
 import android.os.Process as AndroidProcess
 import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * The root-chroot launch: a real mount namespace + chroot instead of PRoot's
@@ -107,6 +109,12 @@ object ChrootLaunch {
         for (mount in mounts) args += listOf("--mount", mount)
         args += listOf("--uid", uid, "--gid", gid)
         if (groups.isNotEmpty()) args += listOf("--groups", groups)
+        // `su` keeps its root SELinux domain (e.g. `ksu`) after dropping uid; an
+        // engine left there is hidden from the app's `hidepid` /proc mount and
+        // rejects app signals. Switch back to this app's own SELinux context
+        // before exec so existing ownership and stop paths reach it.
+        val selinuxContext = currentSelinuxContext()
+        if (selinuxContext.isNotEmpty()) args += listOf("--context", selinuxContext)
         args += "--"
         // After chroot the rootfs *is* `/`, so the command uses guest paths.
         args += "/usr/bin/env"
@@ -117,15 +125,63 @@ object ChrootLaunch {
 
         // `su -c <string>` takes one command string: quote every argv word so the
         // helper sees the same words. Its words never contain a newline.
-        val staged = File(helperStagingDir(), LIBRARY).path
-        // The root domain cannot exec a file from the app's lib dir (SELinux) and
-        // the app's own uid cannot write to /data/local/tmp, so the root shell
-        // copies the helper into place before exec'ing it.
-        val setup = "cp ${quote(File(nativeLibraryDir, LIBRARY).path)} ${quote(staged)} && " +
-            "chmod 0755 ${quote(staged)} && "
-        val command = setup + "exec " + args.joinToString(" ") { quote(it) }
+        val command = stageHelperSetup(nativeLibraryDir) + "exec " + args.joinToString(" ") { quote(it) }
         require('\n' !in command && '\u0000' !in command) { "chroot engine: invalid helper argument" }
         return listOf(suPath, "-c", command)
+    }
+
+    /** This app's own SELinux context (with its MLS categories), if readable. */
+    fun currentSelinuxContext(): String = runCatching {
+        File("/proc/self/attr/current").readText().trim().filter { it != '\u0000' && it != '\n' && it != '\r' }
+    }.getOrDefault("")
+
+    private fun stagedHelperPath(): String = File(helperStagingDir(), LIBRARY).path
+
+    /**
+     * Copy the bundled helper to a root-executable staging path. Uses a temp file
+     * plus an atomic `mv` so an already-running helper (old engine still alive)
+     * never causes `cp` to fail with ETXTBSY.
+     */
+    private fun stageHelperSetup(nativeLibraryDir: String): String {
+        val staged = stagedHelperPath()
+        val tmp = "$staged.$PROCESS_NAME_SUFFIX"
+        return "cp ${quote(File(nativeLibraryDir, LIBRARY).path)} ${quote(tmp)} && " +
+            "chmod 0755 ${quote(tmp)} && " +
+            "mv -f ${quote(tmp)} ${quote(staged)} && "
+    }
+
+    private val PROCESS_NAME_SUFFIX: String get() = "${AndroidProcess.myPid()}.${System.nanoTime()}"
+
+    /**
+     * As root, kill every leftover chroot process rooted in [rootfs] for this
+     * app's uid. This reaches orphans that an older build left in the root `su`
+     * SELinux domain, which the app's own `/proc` scan cannot see or signal.
+     * Returns the helper's stderr/stdout text (null if it could not run).
+     */
+    fun reap(rootfs: File, nativeLibraryDir: String, suPath: String = suPath()): String? {
+        if (!File(nativeLibraryDir, LIBRARY).isFile || !suAvailable()) return null
+        val root = rootfs.canonicalPath
+        val args = listOf(
+            stagedHelperPath(), "--reap", "--rootfs", root, "--uid", AndroidProcess.myUid().toString(),
+        )
+        val command = stageHelperSetup(nativeLibraryDir) + "exec " + args.joinToString(" ") { quote(it) }
+        return try {
+            val p = ProcessBuilder(suPath, "-c", command).redirectErrorStream(true).start()
+            val out = StringBuilder()
+            val reader = thread(daemon = true) {
+                runCatching { p.inputStream.bufferedReader().forEachLine { if (it.isNotBlank()) out.appendLine(it) } }
+            }
+            val finished = p.waitFor(12, TimeUnit.SECONDS)
+            if (!finished) {
+                p.destroyForcibly()
+                p.waitFor(2, TimeUnit.SECONDS)
+                return "chroot reap timed out"
+            }
+            reader.join(1000)
+            out.toString().trim()
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun quote(value: String): String {
