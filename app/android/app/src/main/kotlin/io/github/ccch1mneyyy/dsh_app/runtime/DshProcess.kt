@@ -16,6 +16,7 @@ import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
@@ -47,6 +48,7 @@ class DshProcess(
     private val startupSignal = CountDownLatch(1)
     @Volatile private var waiter: Thread? = null
     @Volatile private var stopper: Thread? = null
+    private val exitReported = AtomicBoolean(false)
     // Share captured identities across launcher replacement within this app
     // process. Both capture and cleanup use the shared state's monitor.
     private val cleanupState by lazy {
@@ -155,8 +157,9 @@ class DshProcess(
         val launchArgv = DirectLaunch.prootArguments(rootfs, manifest.launchArgv, direct)
         val allBinds = binds.filterNot { expand(it) == sameBind }.distinct()
         // PRoot's Node resolves through glibc, which fails A with a refused AAAA (#152): add Direct's resolver.
+        // Chroot's Node runs natively on glibc and reads /etc/resolv.conf directly, so it keeps guestEnv's NODE_OPTIONS.
         val effectiveGuestEnv = guestEnv + ("DSH_GO_RUNTIME_ROOT" to rootfs.canonicalPath) +
-            listOfNotNull(if (direct) null else "NODE_OPTIONS" to DirectLaunch.prootNodeOptions(guestEnv["NODE_OPTIONS"]))
+            listOfNotNull(if (direct || chrootReady) null else "NODE_OPTIONS" to DirectLaunch.prootNodeOptions(guestEnv["NODE_OPTIONS"]))
         // The engine must see a shell that exists inside the guest: under chroot
         // the host's /system/bin is only reachable through the bind, and the login
         // shell the guest tools spawn is its own /bin/bash.
@@ -302,7 +305,7 @@ class DshProcess(
             // An unexpected parent exit can leave tracees behind too. Keep the
             // controller's ownership until this UID sweep has finished.
             if (stopThread == null) killStrays()
-            listener.onExit(this, code, expectedExit)
+            reportExit(code, expectedExit)
         }
         // The port deadline starts only after a token. A stuck loader/Node can emit nothing.
         thread(name = "dsh-start-deadline", isDaemon = true) {
@@ -423,7 +426,16 @@ class DshProcess(
                     // return until they exit. The waiter still retains this owner.
                     killStrays()
                     if (chroot) runChrootReap("stop")
-                    p.waitFor()
+                    if (!p.waitFor(5, TimeUnit.SECONDS)) {
+                        // Never hang the state machine in STOPPING forever: as a last
+                        // resort kill the exact process tree as root and report exit.
+                        listener.onLog("[dsh-app] engine process ${p.pid()} still alive after stop; forcing root kill", "system")
+                        ChrootLaunch.killTree(p.pid().toInt(), context.applicationInfo.nativeLibraryDir)
+                        runCatching { Os.kill(p.pid().toInt(), OsConstants.SIGKILL) }
+                        if (!p.waitFor(5, TimeUnit.SECONDS)) {
+                            reportExit(137, expectedExit)
+                        }
+                    }
                 }
             }
         }
@@ -433,6 +445,10 @@ class DshProcess(
     private fun runChrootReap(reason: String) {
         val out = ChrootLaunch.reap(rootfs, context.applicationInfo.nativeLibraryDir)
         if (!out.isNullOrBlank()) listener.onLog("[dsh-app] chroot reap ($reason): $out", "system")
+    }
+
+    private fun reportExit(code: Int, expected: Boolean) {
+        if (exitReported.compareAndSet(false, true)) listener.onExit(this, code, expected)
     }
 
     private fun waitExit(p: Process, millis: Long): Boolean {

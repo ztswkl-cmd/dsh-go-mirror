@@ -168,7 +168,7 @@ object ChrootLaunch {
         return try {
             val p = ProcessBuilder(suPath, "-c", command).redirectErrorStream(true).start()
             val out = StringBuilder()
-            val reader = thread(daemon = true) {
+            val reader = thread(isDaemon = true) {
                 runCatching { p.inputStream.bufferedReader().forEachLine { if (it.isNotBlank()) out.appendLine(it) } }
             }
             val finished = p.waitFor(12, TimeUnit.SECONDS)
@@ -181,6 +181,23 @@ object ChrootLaunch {
             out.toString().trim()
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /**
+     * As root, force-kill [pid] and its same-uid descendants. Used only as a last
+     * resort when stop() has waited for its own child and it still will not exit.
+     */
+    fun killTree(pid: Int, nativeLibraryDir: String, suPath: String = suPath()): Boolean {
+        if (pid <= 1 || !File(nativeLibraryDir, LIBRARY).isFile || !suAvailable()) return false
+        val args = listOf(stagedHelperPath(), "--kill-pid", pid.toString(), "--uid", AndroidProcess.myUid().toString())
+        val command = stageHelperSetup(nativeLibraryDir) + "exec " + args.joinToString(" ") { quote(it) }
+        return try {
+            val p = ProcessBuilder(suPath, "-c", command).redirectErrorStream(true).start()
+            p.inputStream.use { it.readBytes() }
+            p.waitFor(10, TimeUnit.SECONDS)
+        } catch (_: Exception) {
+            false
         }
     }
 

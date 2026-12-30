@@ -443,6 +443,9 @@ class RuntimeController private constructor(private val app: Context) : DshProce
             try {
                 log("[dsh-app] unpacking runtime ${manifest.runtimeVersion} (${manifest.abi})", "system")
                 val started = System.currentTimeMillis()
+                if (installer.rootfs.exists()) {
+                    ChrootLaunch.reap(installer.rootfs, app.applicationInfo.nativeLibraryDir)
+                }
                 if (installer.rootfs.exists() &&
                     !DshProcess(app, manifest, installer.rootfs, this).killStrays()) {
                     throw RuntimeUpgradeBlocked("running")
@@ -989,10 +992,12 @@ class RuntimeController private constructor(private val app: Context) : DshProce
             try {
                 process?.let { p ->
                     p.stop()
+                    ChrootLaunch.reap(installer.rootfs, app.applicationInfo.nativeLibraryDir)
                     check(p.awaitExit(15_000)) { "runtime stop incomplete; retry reset after cleanup" }
                 }
                 // A finished waiter may have reported incomplete cleanup. Captured identities
                 // outlive its launcher; do not retire their rootfs while any still remain.
+                ChrootLaunch.reap(installer.rootfs, app.applicationInfo.nativeLibraryDir)
                 val cleanup = DshProcess(app, manifest, installer.rootfs, this).reapStrays()
                 check(cleanup.complete) { "runtime stop incomplete; retry reset after cleanup" }
                 lastLaunch = null

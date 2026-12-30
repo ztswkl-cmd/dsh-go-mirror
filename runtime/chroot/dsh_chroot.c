@@ -11,6 +11,7 @@
  *                            [--cwd DIR] [--context SELINUX_CTX]
  *                            -- COMMAND...
  *        libdsh-chroot.so --reap --rootfs DIR --uid N
+ *        libdsh-chroot.so --kill-pid PID --uid N
  *
  * GUEST paths are guest-absolute (as the engine sees them: `/system`,
  * `/sdcard`, `/sys/fs/selinux`); this program places them inside the rootfs.
@@ -275,6 +276,66 @@ static int reap_rootfs(const char *rootfs, uid_t target_uid) {
     return 0;
 }
 
+/* Terminate PID and its same-uid descendants as root (stop fallback when the
+ * app domain cannot signal its own child or the pid file was stale). Refuses to
+ * touch our own ancestors or PIDs not owned by target_uid. */
+static int kill_pid_tree(pid_t rootPid, uid_t target_uid) {
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d", (int)rootPid);
+    struct stat st;
+    if (rootPid <= 1 || stat(path, &st) != 0 || st.st_uid != target_uid) return 0;
+
+    static pid_t found[1024];
+    int count = 0;
+    found[count++] = rootPid;
+
+    bool added = true;
+    while (added) {
+        added = false;
+        DIR *dir = opendir("/proc");
+        if (dir == NULL) break;
+        struct dirent *ent;
+        while ((ent = readdir(dir)) != NULL && count < 1024) {
+            if (ent->d_name[0] < '0' || ent->d_name[0] > '9') continue;
+            char *end = NULL;
+            long p = strtol(ent->d_name, &end, 10);
+            if (*end != '\0' || p <= 1) continue;
+            pid_t pid = (pid_t)p;
+            bool present = false;
+            for (int i = 0; i < count; i++) if (found[i] == pid) { present = true; break; }
+            if (present) continue;
+            pid_t ppid = read_stat_fields(pid, NULL);
+            bool parentFound = false;
+            for (int i = 0; i < count; i++) if (found[i] == ppid) { parentFound = true; break; }
+            if (!parentFound) continue;
+            snprintf(path, sizeof(path), "/proc/%d", (int)pid);
+            if (stat(path, &st) != 0 || st.st_uid != target_uid) continue;
+            found[count++] = pid;
+            added = true;
+        }
+        closedir(dir);
+    }
+
+    static pid_t ancestors[64];
+    int nanc = 0;
+    pid_t walk = getpid();
+    while (walk > 1 && nanc < 64) {
+        ancestors[nanc++] = walk;
+        pid_t next = read_stat_fields(walk, NULL);
+        if (next <= 1 || next == walk) break;
+        walk = next;
+    }
+
+    (void)kill(rootPid, SIGKILL);
+    for (int i = 0; i < count; i++) {
+        pid_t pid = found[i];
+        bool isAnc = false;
+        for (int a = 0; a < nanc; a++) if (ancestors[a] == pid) { isAnc = true; break; }
+        if (!isAnc && !process_gone(pid)) (void)kill(pid, SIGKILL);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const char *rootfs = NULL;
     const char *cwd = "/root";
@@ -284,12 +345,14 @@ int main(int argc, char **argv) {
     gid_t groups[64];
     int ngroups = 0;
     bool reapMode = false;
+    pid_t killPid = -1;
     char **command = NULL;
     int argv_end = argc;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--") == 0) { command = &argv[i + 1]; argv_end = i; break; }
         if (strcmp(argv[i], "--reap") == 0) { reapMode = true; continue; }
+        if (strcmp(argv[i], "--kill-pid") == 0 && i + 1 < argc) { killPid = (pid_t)strtol(argv[++i], NULL, 10); continue; }
         if (strcmp(argv[i], "--context") == 0 && i + 1 < argc) { selinuxCtx = argv[++i]; continue; }
         if (strncmp(argv[i], "--context=", 10) == 0) { selinuxCtx = argv[i] + 10; continue; }
         if (strcmp(argv[i], "--rootfs") == 0 && i + 1 < argc) rootfs = argv[++i];
@@ -304,6 +367,10 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--mount") == 0 && i + 1 < argc) i++;
         else if (strncmp(argv[i], "--mount=", 8) == 0) continue;
         else usage();
+    }
+    if (killPid > 1) {
+        if (uid == (uid_t)-1) usage();
+        return kill_pid_tree(killPid, uid);
     }
     if (reapMode) {
         if (rootfs == NULL || uid == (uid_t)-1) usage();
