@@ -43,6 +43,7 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/xattr.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -343,6 +344,81 @@ static int kill_pid_tree(pid_t rootPid, uid_t target_uid) {
     return 0;
 }
 
+/* Root-domain processes (like `su`) write files without the app's MLS categories
+ * into app_data_file. Once the engine runs back in the app's own SELinux context,
+ * MLS forbids it from reading those files (EACCES on realpath/read of plugins,
+ * package.json, lock files). Restore the parent directory's label on any
+ * app_data_file label that lost its categories. */
+static int fix_file_label(const char *path, const char *parentLbl) {
+    char lbl[256];
+    ssize_t n = lgetxattr(path, "security.selinux", lbl, sizeof(lbl) - 1);
+    if (n <= 0) return 0;
+    lbl[n] = '\0';
+    const char *pfx = strstr(lbl, "app_data_file:s0");
+    if (pfx == NULL || strstr(pfx, ":c") != NULL) return 0;
+    if (parentLbl == NULL || parentLbl[0] == '\0') return 0;
+    size_t len = strlen(parentLbl);
+    if (lsetxattr(path, "security.selinux", parentLbl, len, 0) != 0) {
+        fprintf(stderr, "dsh-chroot: warning: fix label on %s: %s\n", path, strerror(errno));
+        return 0;
+    }
+    return 1;
+}
+
+static int fix_labels_walk(const char *dir, const char *parentLbl, int depth, bool isRootfsMount) {
+    if (depth > 16) return 0;
+    char lbl[256];
+    ssize_t n = lgetxattr(dir, "security.selinux", lbl, sizeof(lbl) - 1);
+    if (n > 0) lbl[n] = '\0'; else lbl[0] = '\0';
+    if (!isRootfsMount && lbl[0] != '\0') {
+        if (fix_file_label(dir, parentLbl) > 0) {
+            n = lgetxattr(dir, "security.selinux", lbl, sizeof(lbl) - 1);
+            if (n > 0) lbl[n] = '\0';
+        }
+    }
+    DIR *d = opendir(dir);
+    if (d == NULL) return 0;
+    int fixed = 0;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        char sub[PATH_MAX];
+        if (snprintf(sub, sizeof(sub), "%s/%s", dir, ent->d_name) >= (int)sizeof(sub)) continue;
+        struct stat st;
+        if (lstat(sub, &st) != 0) continue;
+        /* Do not descend into mount points outside the rootfs (sys, dev, sdcard, etc.); still fix the mount target itself. */
+        struct stat parentSt;
+        bool crossMount = stat(dir, &parentSt) == 0 && st.st_dev != parentSt.st_dev;
+        if (!crossMount || st.st_ino != 0) {
+            fixed += fix_file_label(sub, lbl);
+            if (S_ISDIR(st.st_mode) && !crossMount && !S_ISLNK(st.st_mode)) {
+                fixed += fix_labels_walk(sub, lbl, depth + 1, false);
+            }
+        }
+    }
+    closedir(d);
+    return fixed;
+}
+
+static void fix_rootfs_labels(const char *rootfs) {
+    static const char *const SUBS[] = { "root", "etc", "var/lib/dsh-app", NULL };
+    int fixed = 0;
+    for (int i = 0; SUBS[i] != NULL; i++) {
+        char path[PATH_MAX];
+        if (snprintf(path, sizeof(path), "%s/%s", rootfs, SUBS[i]) >= (int)sizeof(path)) continue;
+        struct stat st;
+        if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        char parentLbl[256];
+        ssize_t n = lgetxattr(path, "security.selinux", parentLbl, sizeof(parentLbl) - 1);
+        if (n <= 0) continue;
+        parentLbl[n] = '\0';
+        fixed += fix_labels_walk(path, parentLbl, 0, true);
+    }
+    if (fixed > 0) {
+        fprintf(stderr, "dsh-chroot: restored SELinux categories on %d file(s)\n", fixed);
+    }
+}
+
 int main(int argc, char **argv) {
     const char *rootfs = NULL;
     const char *cwd = "/root";
@@ -426,6 +502,9 @@ int main(int argc, char **argv) {
             shmMounted = true;
         }
     }
+
+    /* Fix labels of files created while earlier builds ran in the root domain. */
+    fix_rootfs_labels(rootfs);
 
     if (chroot(rootfs) != 0) die("chroot");
     if (chdir(cwd) != 0) die("chdir cwd");
