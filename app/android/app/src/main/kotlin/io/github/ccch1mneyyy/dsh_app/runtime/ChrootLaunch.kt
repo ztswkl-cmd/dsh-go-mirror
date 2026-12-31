@@ -24,7 +24,7 @@ object ChrootLaunch {
     class Unsupported(reason: String) : IllegalArgumentException("chroot: unsupported launch ($reason)")
 
     /** The engine relies on these inside the rootfs; a runtime without them cannot start chrooted. */
-    private val REQUIRED_GUEST = listOf("usr/local/bin/dsh", "bin/sh", "usr/bin/env")
+    private val REQUIRED_GUEST = listOf("usr/local/bin/dsh", "bin/sh", "bin/bash", "usr/bin/env")
 
     /**
      * System views the guest cannot do without. The helper creates the guest-side
@@ -53,19 +53,24 @@ object ChrootLaunch {
     ): List<String> {
         if (safe) throw Unsupported("safe")
         if (!File(nativeLibraryDir, LIBRARY).isFile) throw Unsupported("helper")
-        if (!rootfs.startsWith('/') || rootfs == "/" || rootfs.contains(':')) throw Unsupported("rootfs")
+        if (!rootfs.startsWith('/') || rootfs == "/" || rootfs.contains(':') || rootfs.contains('"') || rootfs.contains("'")) {
+            throw Unsupported("rootfs")
+        }
         for (path in REQUIRED_GUEST) {
             if (!File(rootfs, path).exists()) throw Unsupported("guest:$path")
         }
 
         val envAt = argv.indexOf("/usr/bin/env")
         if (envAt <= 0 || argv.getOrNull(envAt + 1) != "-i") throw Unsupported("command")
-        val guestEnv = ArrayList<String>()
+        val guestEnvMap = linkedMapOf<String, String>()
         var at = envAt + 2
         while (at < argv.size && argv[at].contains('=')) {
-            guestEnv += argv[at]
+            val pair = argv[at].split('=', limit = 2)
+            if (!Regex("[A-Za-z_][A-Za-z0-9_]*").matches(pair[0])) throw Unsupported("env:${pair[0]}")
+            guestEnvMap[pair[0]] = pair[1]
             at++
         }
+        val guestEnv = guestEnvMap.map { "${it.key}=${it.value}" }
         if (argv.getOrNull(at) != "/bin/sh" || argv.getOrNull(at + 1) != "-c" || at + 2 >= argv.size) {
             throw Unsupported("command")
         }
@@ -80,15 +85,33 @@ object ChrootLaunch {
             if (parts.size !in 1..2 || parts.any { !it.startsWith('/') }) return
             val host = parts[0].trimEnd('/').ifEmpty { "/" }
             val guest = parts.getOrElse(1) { parts[0] }.trimEnd('/').ifEmpty { "/" }
+            // Only skip the same-path rootfs alias itself; binds whose HOST lives under
+            // rootfs (empty dir masking /sys/fs/selinux, persistent /dev/shm, etc.) are
+            // real host directories for us and must be kept.
             if (host == rootfs && guest == rootfs) return
             if (!seen.add(guest)) return
             mounts += "$host:$guest"
         }
-        for (index in 0 until envAt) {
-            if (argv[index] != "-b" || index + 1 >= envAt) continue
-            val value = argv[index + 1]
+        var index = 0
+        while (index < envAt) {
+            val arg = argv[index]
+            val value = when {
+                (arg == "-b" || arg == "--bind") && index + 1 < envAt -> {
+                    val v = argv[index + 1]
+                    index += 2
+                    v
+                }
+                arg.startsWith("--bind=") -> {
+                    index++
+                    arg.substringAfter('=')
+                }
+                else -> {
+                    index++
+                    null
+                }
+            }
+            if (value == null) continue
             if (value.startsWith("/proc/self/fd") || value == "/dev" || value == "/proc" || value == "/sys") continue
-            if (value.startsWith("$rootfs/")) continue // the rootfs view itself; the helper creates it
             addMount(value)
         }
         for ((host, guest) in fixedMounts()) if (seen.add(guest)) mounts += "$host:$guest"
@@ -99,10 +122,10 @@ object ChrootLaunch {
         // AID_INET among them is what lets the guest open a socket.
         val status = runCatching { File("/proc/self/status").readText() }.getOrDefault("")
         val gid = Regex("^Gid:\\s*(\\d+)", RegexOption.MULTILINE).find(status)?.groupValues?.get(1)
-            ?: AndroidProcess.myUid().toString()
+            ?: throw Unsupported("gid unavailable")
         val groups = Regex("^Groups:\\s*(.*)$", RegexOption.MULTILINE).find(status)?.groupValues?.get(1)
             ?.trim()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }?.joinToString(",")
-            ?: ""
+            ?: throw Unsupported("groups unavailable")
         val args = ArrayList<String>()
         args += File(helperStagingDir(), LIBRARY).path
         args += listOf("--rootfs", rootfs, "--cwd", "/root")
@@ -129,6 +152,33 @@ object ChrootLaunch {
         require('\n' !in command && '\u0000' !in command) { "chroot engine: invalid helper argument" }
         return listOf(suPath, "-c", command)
     }
+
+    /**
+     * Give this app's uid a real `/etc/passwd` entry inside rootfs so guest code
+     * calling `getpwuid()` / Node `os.userInfo()` does not fail with ENOENT under
+     * chroot (PRoot's `-0` hides this because it fakes uid 0).
+     */
+    fun ensurePasswdEntry(rootfs: File) {
+        runCatching {
+            val uid = AndroidProcess.myUid()
+            val gid = currentAppGid() ?: uid
+            val passwd = File(rootfs, "etc/passwd")
+            val existing = if (passwd.isFile) passwd.readText() else ""
+            val hasUid = existing.lineSequence().any { line ->
+                val f = line.split(':')
+                f.size >= 3 && f[2].trim().toIntOrNull() == uid
+            }
+            if (hasUid) return
+            val suffix = (if (existing.isNotEmpty() && !existing.endsWith('\n')) "\n" else "") +
+                "android_uid_$uid:x:$uid:$gid:Android App:/root:/bin/bash\n"
+            passwd.appendText(suffix)
+        }
+    }
+
+    private fun currentAppGid(): Int? = runCatching {
+        Regex("^Gid:\\s*(\\d+)", RegexOption.MULTILINE).find(File("/proc/self/status").readText())
+            ?.groupValues?.get(1)?.toIntOrNull()
+    }.getOrNull()
 
     /** This app's own SELinux context (with its MLS categories), if readable. */
     fun currentSelinuxContext(): String = runCatching {

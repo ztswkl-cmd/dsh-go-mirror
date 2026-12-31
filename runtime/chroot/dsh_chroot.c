@@ -84,13 +84,15 @@ static void mkdir_p(const char *path) {
  * bind (missing device, read-only source) is not fatal: the guest can live
  * without it and the engine's own checks decide the rest. Directories we had to
  * create are handed to the app's uid so its own cleanup paths keep working. */
-static void bind_one(const char *rootfs, const char *host, const char *guest, uid_t uid, gid_t gid) {
+static int bind_one(const char *rootfs, const char *host, const char *guest, uid_t uid, gid_t gid) {
     struct stat hostSt;
     struct stat targetSt;
     char target[PATH_MAX];
-    if (stat(host, &hostSt) != 0) return;
-    if (snprintf(target, sizeof(target), "%s%s", strcmp(rootfs, "/") == 0 ? "" : rootfs, guest) >= (int)sizeof(target)) return;
+    bool created = false;
+    if (stat(host, &hostSt) != 0) return -1;
+    if (snprintf(target, sizeof(target), "%s%s", strcmp(rootfs, "/") == 0 ? "" : rootfs, guest) >= (int)sizeof(target)) return -1;
     if (stat(target, &targetSt) != 0) {
+        created = true;
         if (S_ISDIR(hostSt.st_mode)) {
             mkdir_p(target);
         } else {
@@ -104,7 +106,12 @@ static void bind_one(const char *rootfs, const char *host, const char *guest, ui
         }
         if (uid != (uid_t)-1) (void)chown(target, uid, gid);
     }
-    (void)mount(host, target, NULL, MS_BIND | MS_REC, NULL);
+    if (mount(host, target, NULL, MS_BIND | MS_REC, NULL) != 0) {
+        /* Never leave a plain file pretending to be a device node behind. */
+        if (created) (void)unlink(target);
+        return -1;
+    }
+    return 0;
 }
 
 /* Device nodes the guest expects at the same names as the host. */
@@ -387,16 +394,17 @@ int main(int argc, char **argv) {
 
     /* /sys always comes from the host; /dev only in pieces: Android's /dev/pts
      * is a live devpts instance and a second ring of nodes must not shadow it. */
-    bind_one(rootfs, "/sys", "/sys", uid, gid);
+    if (bind_one(rootfs, "/sys", "/sys", uid, gid) != 0) die("bind /sys");
     for (int k = 0; DEV_NODES[k] != NULL; k++) {
         char host[PATH_MAX];
         char guest[PATH_MAX];
         snprintf(host, sizeof(host), "/dev/%s", DEV_NODES[k]);
         snprintf(guest, sizeof(guest), "/dev/%s", DEV_NODES[k]);
-        bind_one(rootfs, host, guest, uid, gid);
+        if (bind_one(rootfs, host, guest, uid, gid) != 0) die(guest);
     }
-    bind_one(rootfs, "/dev/pts", "/dev/pts", uid, gid);
-    bind_one(rootfs, "/dev/urandom", "/dev/random", uid, gid);
+    if (bind_one(rootfs, "/dev/pts", "/dev/pts", uid, gid) != 0) die("bind /dev/pts");
+    (void)bind_one(rootfs, "/dev/urandom", "/dev/random", uid, gid);
+    bool shmMounted = false;
 
     /* The planner's guest paths are the engine's view (`/system`, `/sdcard`):
      * place them inside the rootfs while the host tree is still reachable. */
@@ -412,7 +420,11 @@ int main(int argc, char **argv) {
             continue;
         }
         if (guest[0] != '/' || strcmp(guest, "/") == 0) continue;
-        bind_one(rootfs, host, guest, uid, gid);
+        if (bind_one(rootfs, host, guest, uid, gid) != 0) {
+            fprintf(stderr, "dsh-chroot: warning: bind %s -> %s: %s\n", host, guest, strerror(errno));
+        } else if (strcmp(guest, "/dev/shm") == 0) {
+            shmMounted = true;
+        }
     }
 
     if (chroot(rootfs) != 0) die("chroot");
@@ -421,12 +433,22 @@ int main(int argc, char **argv) {
     /* /proc is a fresh instance of its own: only visible once the guest tree is
      * the root, so it is mounted here rather than on the host's /proc. */
     mkdir_p("/proc");
-    (void)mount("proc", "/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, NULL);
+    if (mount("proc", "/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, "hidepid=2") != 0) {
+        if (mount("proc", "/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, NULL) != 0) {
+            fprintf(stderr, "dsh-chroot: warning: mount /proc: %s\n", strerror(errno));
+        }
+    }
 
     /* Remaining IPC and fd aliases the guest expects; each is best-effort — a
      * kernel that refuses one leaves the engine to report its own diagnosis. */
     mkdir_p("/dev/shm");
-    (void)mount("tmpfs", "/dev/shm", "tmpfs", 0, "mode=1777");
+    if (!shmMounted) {
+        if (mount("tmpfs", "/dev/shm", "tmpfs", MS_NOSUID | MS_NODEV, "mode=1777,size=256m") != 0) {
+            fprintf(stderr, "dsh-chroot: warning: mount /dev/shm: %s\n", strerror(errno));
+        }
+    }
+    /* Make sure /dev/shm is writable by the app uid regardless of how it is backed. */
+    (void)chmod("/dev/shm", 01777);
     (void)symlink("/proc/self/fd", "/dev/fd");
     (void)symlink("/proc/self/fd/0", "/dev/stdin");
     (void)symlink("/proc/self/fd/1", "/dev/stdout");

@@ -117,7 +117,7 @@ class DshProcess(
             else DirectLaunch.select(rootfs, directEngine, safe, directFailed)
         // Only PRoot's fake hard links stand in the way: tidy them once no runtime process is left.
         val tidy = selection.fallbackReason == DirectLaunch.INCOMPATIBLE
-        if (chrootReady) runChrootReap("pre-launch")
+        if (ChrootLaunch.suAvailable()) runChrootReap("pre-launch")
         val cleanup = reapStrays(allowObservationGap = true)
         if (tidy && cleanup.complete) selection = tidyLinks(binds)
         chroot = chrootReady && selection.direct
@@ -156,10 +156,12 @@ class DshProcess(
         val sameBind = DirectLaunch.samePathBind(rootfs)
         val launchArgv = DirectLaunch.prootArguments(rootfs, manifest.launchArgv, direct)
         val allBinds = binds.filterNot { expand(it) == sameBind }.distinct()
-        // PRoot's Node resolves through glibc, which fails A with a refused AAAA (#152): add Direct's resolver.
-        // Chroot's Node runs natively on glibc and reads /etc/resolv.conf directly, so it keeps guestEnv's NODE_OPTIONS.
+        // PRoot's and chroot's Node both resolve through glibc (sending A and AAAA on
+        // one socket, which fails both on networks refusing AAAA, #152), so both get
+        // Direct's per-family resolver via /etc/resolv.conf inside the guest. Only
+        // Direct's own launch has its own preload for this.
         val effectiveGuestEnv = guestEnv + ("DSH_GO_RUNTIME_ROOT" to rootfs.canonicalPath) +
-            listOfNotNull(if (direct || chrootReady) null else "NODE_OPTIONS" to DirectLaunch.prootNodeOptions(guestEnv["NODE_OPTIONS"]))
+            listOfNotNull(if (direct) null else "NODE_OPTIONS" to DirectLaunch.prootNodeOptions(guestEnv["NODE_OPTIONS"]))
         // The engine must see a shell that exists inside the guest: under chroot
         // the host's /system/bin is only reachable through the bind, and the login
         // shell the guest tools spawn is its own /bin/bash.
@@ -240,6 +242,7 @@ class DshProcess(
             env.putAll(tawcPlan.environment)
         }
         if (chroot) {
+            ChrootLaunch.ensurePasswdEntry(rootfs)
             val command = try {
                 ChrootLaunch.plan(
                     rootfs.canonicalPath,
@@ -273,7 +276,13 @@ class DshProcess(
         if (directFallbackReason == DirectLaunch.FAILED) listener.onLog("[dsh-app] direct fallback: direct launch failed before with this runtime; turn Direct on again to retry", "system")
         if (directFallbackReason == TawcrootLaunch.FAILED) listener.onLog("[dsh-app] tawcroot fallback: tawcroot failed to start before with this runtime; turn tawcroot on again to retry", "system")
         listener.onLog("[dsh-app] launch method: ${if (chroot) "chroot" else if (tawc) "tawcroot" else if (direct) "direct-glibc" else "proot"}${if ((directEngine || tawcEngine || chrootEngine) && safe) " (safe recovery)" else ""}", "system")
-        listener.onLog("[dsh-app] launching ${builder.command().joinToString(" ") { redact(it) }}", "system")
+        if (chroot) {
+            // builder.command() holds one long `su -c "... KEY=VALUE ..."` string; per-word
+            // redaction cannot find its `=` boundary, so never print env contents here.
+            listener.onLog("[dsh-app] launching chroot helper (rootfs=${rootfs.canonicalPath}, uid=${AndroidProcess.myUid()}, su=${builder.command().firstOrNull()})", "system")
+        } else {
+            listener.onLog("[dsh-app] launching ${builder.command().joinToString(" ") { redact(it) }}", "system")
+        }
         // stop() came in while this was being prepared: don't launch at all.
         if (stopping) {
             listener.onExit(this, 0, true)
@@ -304,7 +313,10 @@ class DshProcess(
             stopThread?.join()
             // An unexpected parent exit can leave tracees behind too. Keep the
             // controller's ownership until this UID sweep has finished.
-            if (stopThread == null) killStrays()
+            if (stopThread == null) {
+                killStrays()
+                if (chroot) runChrootReap("unexpected-exit")
+            }
             reportExit(code, expectedExit)
         }
         // The port deadline starts only after a token. A stuck loader/Node can emit nothing.
@@ -429,9 +441,12 @@ class DshProcess(
                     if (!p.waitFor(5, TimeUnit.SECONDS)) {
                         // Never hang the state machine in STOPPING forever: as a last
                         // resort kill the exact process tree as root and report exit.
-                        listener.onLog("[dsh-app] engine process ${p.pid()} still alive after stop; forcing root kill", "system")
-                        ChrootLaunch.killTree(p.pid().toInt(), context.applicationInfo.nativeLibraryDir)
-                        runCatching { Os.kill(p.pid().toInt(), OsConstants.SIGKILL) }
+                        val childPid = runtimePidOf(p)
+                        listener.onLog("[dsh-app] engine process ${childPid ?: "unknown"} still alive after stop; forcing root kill", "system")
+                        if (childPid != null && childPid > 1) {
+                            ChrootLaunch.killTree(childPid, context.applicationInfo.nativeLibraryDir)
+                            runCatching { Os.kill(childPid, OsConstants.SIGKILL) }
+                        }
                         if (!p.waitFor(5, TimeUnit.SECONDS)) {
                             reportExit(137, expectedExit)
                         }
@@ -446,6 +461,11 @@ class DshProcess(
         val out = ChrootLaunch.reap(rootfs, context.applicationInfo.nativeLibraryDir)
         if (!out.isNullOrBlank()) listener.onLog("[dsh-app] chroot reap ($reason): $out", "system")
     }
+
+    /** Android's SDK `java.lang.Process` omits `pid()` at compile time, but the runtime implements it. */
+    private fun runtimePidOf(p: Process): Int? = runCatching {
+        (p.javaClass.getMethod("pid").invoke(p) as Number).toInt()
+    }.getOrNull()
 
     private fun reportExit(code: Int, expected: Boolean) {
         if (exitReported.compareAndSet(false, true)) listener.onExit(this, code, expected)

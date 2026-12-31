@@ -171,6 +171,7 @@ object GuestSetup {
         visualReplies: Boolean = true,
         directEngine: Boolean = false,
         nativeLocale: String = "zh-CN",
+        chrootEngine: Boolean = false,
     ) {
         try {
             val file = File(rootfs, "root/.dsh/AGENTS.md")
@@ -182,7 +183,19 @@ object GuestSetup {
                 existing?.startsWith(AGENTS_MARKER) != true) return
             val english = nativeLocale == "en"
             val instructions = if (english) AGENTS_MD_EN else AGENTS_MD
-            val environment = if (directEngine) {
+            val environment = if (chrootEngine) {
+                if (english) {
+                    instructions.replace(
+                        "Ubuntu 24.04 environment (proot, no root required)",
+                        "Ubuntu 24.04 environment (native chroot with real non-root app uid; apt/dpkg cannot install system packages, use npm/pnpm/pip or local binaries)",
+                    )
+                } else {
+                    instructions.replace(
+                        "Ubuntu 24.04 环境里（proot，免 Root）",
+                        "Ubuntu 24.04 原生 chroot 环境（引擎直接原生运行，但 uid 非 root，apt/dpkg 装不了系统包，装依赖用 npm/pnpm/pip 或本地二进制）",
+                    )
+                }
+            } else if (directEngine) {
                 val directInstructions = if (english) {
                     instructions.replace(DIRECT_ENVIRONMENT_FROM_EN, DIRECT_ENVIRONMENT_TO_EN)
                 } else {

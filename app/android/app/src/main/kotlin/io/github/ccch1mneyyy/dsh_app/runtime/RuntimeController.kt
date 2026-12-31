@@ -868,6 +868,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                     if (!safe) GuestSetup.writeAgentsMd(
                         installer.rootfs, storage, phone && PhoneControl.switchedOn(app), pendingVisualReplies, actualDirect,
                         nativeLocale = if (AppStrings.isEnglish(app)) "en" else "zh-CN",
+                        chrootEngine = p.chroot,
                     )
                 }
                 if (phone) PhoneControl.get(app).launched(p.phoneMounted)
@@ -1022,6 +1023,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                 workspaceRecovery.set(false) { next ->
                     val edit = prefs.edit().remove(K_SAFE_STATE).remove(K_SAFE_REASON).remove(K_STRIKES).remove(K_FAILURE)
                         .remove(K_MAIN_FAILURE).remove(K_MOVED)
+                        .remove(K_CHROOT_FAILED).remove(K_TAWC_FAILED).remove(K_DIRECT_FAILED)
                     if (next) edit.putBoolean(K_WORKSPACE_RECOVERY, true) else edit.remove(K_WORKSPACE_RECOVERY)
                     edit.commit()
                 }
